@@ -9,7 +9,7 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import type { TokenStats } from "@/lib/agents/types";
-import type { CcusageFailure, DayUsage, ModelUsage, SessionUsage } from "./types";
+import type { CcusageFailure, DayUsage, ModelUsage, SessionUsage, UsageBlock } from "./types";
 
 // Must match the exact version in package.json (checked by a test).
 export const CCUSAGE_VERSION = "20.1.3";
@@ -177,6 +177,52 @@ export function parseDailyReport(json: unknown): DayUsage[] {
   });
 }
 
+// `ccusage blocks --json`. Gap entries (idle stretches between windows) are
+// dropped; tokenCounts uses longer field names than the other reports.
+export function parseBlocksReport(json: unknown): UsageBlock[] {
+  if (!isObj(json) || !Array.isArray(json.blocks)) throw new ShapeError("expected {blocks: []}");
+  const out: UsageBlock[] = [];
+  json.blocks.forEach((b, i) => {
+    const where = `blocks[${i}]`;
+    if (!isObj(b)) throw new ShapeError(where);
+    if (b.isGap === true) return;
+    if (typeof b.startTime !== "string" || typeof b.endTime !== "string") throw new ShapeError(`${where}.startTime`);
+    if (!isNum(b.costUSD) || !isNum(b.totalTokens)) throw new ShapeError(`${where}.costUSD`);
+    const t = isObj(b.tokenCounts) ? b.tokenCounts : null;
+    if (!t) throw new ShapeError(`${where}.tokenCounts`);
+    const n = (k: string) => {
+      if (!isNum(t[k])) throw new ShapeError(`${where}.tokenCounts.${k}`);
+      return t[k] as number;
+    };
+    const burn = isObj(b.burnRate) && isNum(b.burnRate.costPerHour) && isNum(b.burnRate.tokensPerMinute)
+      ? { costPerHour: b.burnRate.costPerHour, tokensPerMinute: b.burnRate.tokensPerMinute }
+      : null;
+    const p = b.projection;
+    const projection =
+      isObj(p) && isNum(p.totalCost) && isNum(p.totalTokens) && isNum(p.remainingMinutes)
+        ? { cost: p.totalCost, totalTokens: p.totalTokens, remainingMinutes: p.remainingMinutes }
+        : null;
+    out.push({
+      start: b.startTime,
+      end: b.endTime,
+      lastActivity: typeof b.actualEndTime === "string" ? b.actualEndTime : null,
+      active: b.isActive === true,
+      cost: b.costUSD,
+      tokens: {
+        input: n("inputTokens"),
+        output: n("outputTokens"),
+        cacheRead: n("cacheReadInputTokens"),
+        cacheWrite: n("cacheCreationInputTokens"),
+      },
+      totalTokens: b.totalTokens,
+      models: Array.isArray(b.models) ? b.models.filter((m): m is string => typeof m === "string") : [],
+      burn,
+      projection,
+    });
+  });
+  return out;
+}
+
 function parseWith<T>(raw: CcusageResult<string>, parse: (json: unknown) => T): CcusageResult<T> {
   if (!raw.ok) return raw;
   let json: unknown;
@@ -202,6 +248,7 @@ function parseWith<T>(raw: CcusageResult<string>, parse: (json: unknown) => T): 
 export interface CcusageClient {
   sessions(since?: string): Promise<CcusageResult<SessionReport>>;
   daily(since?: string): Promise<CcusageResult<DayUsage[]>>;
+  blocks(since?: string): Promise<CcusageResult<UsageBlock[]>>; // Claude Code's 5-hour windows
   version(): Promise<string | null>;
 }
 
@@ -246,6 +293,8 @@ export function createCcusageClient(opts: CcusageClientOptions = {}): CcusageCli
       cached(`daily:${since ?? "all"}`, () =>
         report(["daily", "--by-agent", ...sinceArgs(since)], parseDailyReport),
       ),
+    blocks: (since) =>
+      cached(`blocks:${since ?? "all"}`, () => report(["blocks", ...sinceArgs(since)], parseBlocksReport)),
     version() {
       versionPromise ??= command
         ? run(command, ["--version"], { env, timeoutMs }).then((r) =>

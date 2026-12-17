@@ -65,3 +65,19 @@ export function contextCost(tokens: number, price: ModelPrice, warm: boolean): n
   const perMillion = warm ? price.cacheRead : price.cacheWrite || price.input;
   return (tokens / 1_000_000) * perMillion;
 }
+
+// One of Claude's 5-hour usage windows ("billing block"), from
+// `ccusage blocks`. Claude Code only: ccusage builds blocks from its logs.
+export type UsageBlock = {
+  start: string; // ISO; ccusage floors it to the hour
+  end: string; // start + 5 hours
+  lastActivity: string | null;
+  active: boolean;
+  cost: number; // at API prices
+  tokens: TokenStats;
+  totalTokens: number;
+  models: string[];
+  // Only on the active window.
+  burn: { costPerHour: number; tokensPerMinute: number } | null;
+  projection: { cost: number; totalTokens: number; remainingMinutes: number } | null;
+};

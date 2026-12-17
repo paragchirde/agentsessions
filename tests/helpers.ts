@@ -51,6 +51,7 @@ export function fixtureClient(): CcusageClient {
       data: parseSessionReport(readFixture(since ? `session-since-${since}.json` : "session.json")),
     }),
     daily: async () => ({ ok: true, data: parseDailyReport(readFixture("daily.json")) }),
+    blocks: async () => ({ ok: true, data: [] }),
     version: async () => "20.1.3",
   };
 }
@@ -58,7 +59,7 @@ export function fixtureClient(): CcusageClient {
 // A ccusage client that always fails the same way.
 export function failingClient(reason: "missing" | "timeout" = "missing"): CcusageClient {
   const fail = async () => ({ ok: false as const, reason, detail: `fake ${reason}` });
-  return { sessions: fail, daily: fail, version: async () => null };
+  return { sessions: fail, daily: fail, blocks: fail, version: async () => null };
 }
 
 // mtime and size change whenever the repo is checked out; drop them so
