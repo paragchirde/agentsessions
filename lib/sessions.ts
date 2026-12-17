@@ -9,7 +9,7 @@ import { sessionCostKey, type UsageReport } from "./usage/types";
 export type { ModelStats, SessionSummary, TokenStats } from "./agents";
 
 export type ProjectGroup = {
-  projectPath: string;
+  projectPath: string; // the project's root folder (sessions' projectRoot)
   projectName: string;
   projectDirKey: string;
   sessions: SessionSummary[];
@@ -24,22 +24,23 @@ export async function listSessions(adapters?: AgentAdapter[]): Promise<SessionSu
   return listAllSessions(adapters);
 }
 
-// Sessions grouped by project directory. Projects worked on with several
-// agents get one group holding all of their sessions.
+// Sessions grouped by project root, so worktrees and subfolders of a repo
+// land in the repo's group. Projects worked on with several agents get one
+// group holding all of their sessions.
 export function groupByProject(sessions: SessionSummary[]): ProjectGroup[] {
   const byProject = new Map<string, ProjectGroup>();
 
   for (const s of sessions) {
-    let group = byProject.get(s.projectPath);
+    let group = byProject.get(s.projectRoot);
     if (!group) {
       group = {
-        projectPath: s.projectPath,
+        projectPath: s.projectRoot,
         projectName: s.projectName,
         projectDirKey: s.projectDirKey,
         sessions: [],
         lastActivity: 0,
       };
-      byProject.set(s.projectPath, group);
+      byProject.set(s.projectRoot, group);
     }
     group.sessions.push(s);
     group.lastActivity = Math.max(group.lastActivity, s.modifiedAt);

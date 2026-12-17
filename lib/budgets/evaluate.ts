@@ -281,15 +281,15 @@ export function budgetOptions(idx: BudgetIndex, clientNames: string[]): BudgetOp
   const agents = new Set<string>([...idx.agentDays.keys(), ...idx.data.sessions.map((s) => s.agent)]);
   const projects = new Map<string, SessionSummary>();
   for (const s of idx.data.sessions) {
-    const seen = projects.get(s.projectPath);
-    if (!seen || s.modifiedAt > seen.modifiedAt) projects.set(s.projectPath, s);
+    const seen = projects.get(s.projectRoot);
+    if (!seen || s.modifiedAt > seen.modifiedAt) projects.set(s.projectRoot, s);
   }
 
   return {
     all: option({ kind: "all" }),
     agents: [...agents].map((agent) => option({ kind: "agent", agent })).sort(byLast30),
     projects: [...projects.values()]
-      .map((s) => option({ kind: "project", path: s.projectPath, name: s.projectName }, s.projectPath))
+      .map((s) => option({ kind: "project", path: s.projectRoot, name: s.projectName }, s.projectRoot))
       .sort(byLast30),
     clients: clientNames.map((name) => option({ kind: "client", name })).sort(byLast30),
   };

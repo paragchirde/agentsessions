@@ -127,3 +127,12 @@ export function topModel(counts: Map<string, number>): string | null {
   }
   return best;
 }
+
+// Message text kept for search: whitespace collapsed, and one very long
+// message (a pasted log, a generated file) capped so it can't dominate memory.
+export const MESSAGE_TEXT_CAP = 20_000;
+
+export function searchText(text: string): string {
+  const t = text.replace(/\s+/g, " ").trim();
+  return t.length > MESSAGE_TEXT_CAP ? t.slice(0, MESSAGE_TEXT_CAP) : t;
+}

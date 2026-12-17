@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createFileCache } from "./file-cache";
+import { forEachLine, mapLimit } from "./lines";
 import {
   cleanPromptText,
   extractText,
@@ -9,11 +10,12 @@ import {
   obj,
   parseLine,
   projectName,
+  searchText,
   str,
   topModel,
   UsageTally,
 } from "./parse-utils";
-import type { AgentAdapter, SessionSummary } from "./types";
+import type { AgentAdapter, SessionMessage, SessionSummary } from "./types";
 
 // OpenClaw (a chat-driven personal agent) keeps one JSONL transcript per
 // session at:
@@ -108,32 +110,53 @@ async function parseTranscript(filePath: string) {
 
 const fileCache = createFileCache(parseTranscript);
 
+// Prompts and replies, for message search.
+async function parseTranscriptMessages(filePath: string): Promise<SessionMessage[]> {
+  const out: SessionMessage[] = [];
+  await forEachLine(filePath, (line) => {
+    const o = parseLine(line);
+    if (o?.type !== "message") return;
+    const msg = obj(o.message);
+    const role = str(msg?.role);
+    if (role !== "user" && role !== "assistant") return;
+    const content = extractText(msg?.content) ?? "";
+    const text = searchText(role === "user" ? cleanPromptText(content) : content);
+    if (text) out.push({ role, text, at: str(o.timestamp) });
+  });
+  return out;
+}
+
+const messageCache = createFileCache(parseTranscriptMessages);
+
+// Live transcripts under every agent's sessions/ directory.
+async function transcriptFiles(stateDir: string): Promise<string[]> {
+  const agentsDir = path.join(stateDir, "agents");
+  let agents: string[];
+  try {
+    agents = await fs.readdir(agentsDir);
+  } catch {
+    return [];
+  }
+  return (
+    await Promise.all(
+      agents.map(async (a) => {
+        const dir = path.join(agentsDir, a, "sessions");
+        try {
+          return (await fs.readdir(dir)).filter((f) => f.endsWith(".jsonl")).map((f) => path.join(dir, f));
+        } catch {
+          return [];
+        }
+      }),
+    )
+  ).flat();
+}
+
 export function createOpenclawAdapter(stateDir: string = openclawStateDir()): AgentAdapter {
   return {
     id: "openclaw",
 
     async listSessions() {
-      const agentsDir = path.join(stateDir, "agents");
-      let agents: string[];
-      try {
-        agents = await fs.readdir(agentsDir);
-      } catch {
-        return [];
-      }
-      const files = (
-        await Promise.all(
-          agents.map(async (a) => {
-            const dir = path.join(agentsDir, a, "sessions");
-            try {
-              return (await fs.readdir(dir))
-                .filter((f) => f.endsWith(".jsonl"))
-                .map((f) => path.join(dir, f));
-            } catch {
-              return [];
-            }
-          }),
-        )
-      ).flat();
+      const files = await transcriptFiles(stateDir);
 
       const out: SessionSummary[] = [];
       for (const file of files) {
@@ -148,6 +171,7 @@ export function createOpenclawAdapter(stateDir: string = openclawStateDir()): Ag
           id,
           usageKey: id,
           projectPath,
+          projectRoot: projectPath,
           projectDirKey: projectPath,
           projectName: projectName(projectPath),
           title: null,
@@ -155,6 +179,8 @@ export function createOpenclawAdapter(stateDir: string = openclawStateDir()): Ag
           lastPrompt: p.lastPrompt,
           messageCount: p.userTurns + p.assistant,
           gitBranch: null,
+          branches: [],
+          worktrees: [],
           version: null,
           firstTimestamp: p.firstTimestamp,
           lastTimestamp: p.lastTimestamp,
@@ -171,6 +197,16 @@ export function createOpenclawAdapter(stateDir: string = openclawStateDir()): Ag
         });
       }
       return out;
+    },
+
+    async listMessages() {
+      const files = await transcriptFiles(stateDir);
+      const found = await mapLimit(files, 8, async (file) => {
+        const cached = await messageCache.get(file).catch(() => null);
+        if (!cached?.value.length) return null;
+        return { agent: "openclaw" as const, id: path.basename(file, ".jsonl"), messages: cached.value };
+      });
+      return found.filter((m) => m !== null);
     },
   };
 }
