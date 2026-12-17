@@ -1,6 +1,7 @@
 // Session queries used by the pages. Parsing lives in lib/agents, accounting
 // in lib/usage, aggregation in lib/query; this module wires them together.
 import { listAllSessions, type AgentAdapter, type SessionSummary } from "./agents";
+import { processSingleton } from "./process-cache";
 import { buildAnalytics, type AnalyticsView } from "./query/analytics";
 import { defaultCcusageClient, type CcusageClient } from "./usage/ccusage";
 import { getUsageReport, sinceDate } from "./usage/report";
@@ -20,8 +21,19 @@ export type ProjectGroup = {
 // ccusage at fixtures.
 export type SourceOptions = { adapters?: AgentAdapter[]; client?: CcusageClient };
 
+// Requests that arrive while the default scan runs (a page and the API
+// routes it calls, or two tabs) wait for that scan instead of starting their
+// own. Shared across routes; see processSingleton.
+const inflight = processSingleton("sessions.inflight", () => ({ scan: null as Promise<SessionSummary[]> | null }));
+
 export async function listSessions(adapters?: AgentAdapter[]): Promise<SessionSummary[]> {
-  return listAllSessions(adapters);
+  if (adapters) return listAllSessions(adapters);
+  if (!inflight.scan) {
+    inflight.scan = listAllSessions().finally(() => {
+      inflight.scan = null;
+    });
+  }
+  return inflight.scan;
 }
 
 // Sessions grouped by project directory. Projects worked on with several

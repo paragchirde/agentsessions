@@ -197,7 +197,7 @@ Two data planes, joined on the session id:
 ```bash
 nvm use                  # Node 22 (see .nvmrc)
 npm install
-npm run dev              # http://localhost:3000
+npm run dev              # http://127.0.0.1:3000 (local only)
 npm test                 # vitest
 npm run fixtures:oracle  # rebuild binary fixtures + re-run ccusage over fixtures/home
 npm run package          # production build + standalone bundle (what gets published)

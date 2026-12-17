@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createFileCache } from "./file-cache";
+import { trackScan } from "./progress";
 import {
   cleanPromptText,
   extractText,
@@ -189,7 +190,7 @@ async function parseFile(filePath: string): Promise<FileParse> {
   return p;
 }
 
-const fileCache = createFileCache(parseFile);
+const fileCache = createFileCache(parseFile, "claude.sessions");
 
 // A session is its main transcript plus any subagent transcripts.
 type SessionFiles = {
@@ -326,7 +327,14 @@ export function createClaudeAdapter(roots: string[] = claudeRoots()): AgentAdapt
 
     async listSessions() {
       const files = await discover(roots);
-      const built = await Promise.all(files.map((f) => buildSession(f).catch(() => null)));
+      const scan = trackScan("claude", files.length);
+      const built = await Promise.all(
+        files.map((f) =>
+          buildSession(f)
+            .catch(() => null)
+            .finally(scan.tick),
+        ),
+      ).finally(scan.end);
 
       // A session id found under two roots keeps its most recently touched copy.
       const byId = new Map<string, SessionSummary>();

@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { parseSessionReport, pricingMode, resolveCcusage, type CcusageCommand } from "./ccusage";
+import { processSingleton } from "@/lib/process-cache";
 import type { ModelPrice } from "./types";
 
 // Below the 200K-token threshold where some models switch to long-context rates.
@@ -19,7 +20,8 @@ const TYPES = [
   ["cache_creation_input_tokens", "cacheWrite"],
 ] as const;
 
-const known = new Map<string, ModelPrice | null>();
+// Shared by every route, so prices are probed once per server process.
+const known = processSingleton("modelPrices", () => new Map<string, ModelPrice | null>());
 
 function probeSessionId(i: number): string {
   return `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;

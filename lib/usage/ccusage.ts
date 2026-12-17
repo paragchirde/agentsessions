@@ -9,6 +9,7 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import type { TokenStats } from "@/lib/agents/types";
+import { processSingleton } from "@/lib/process-cache";
 import type { CcusageFailure, DayUsage, ModelUsage, SessionUsage } from "./types";
 
 // Must match the exact version in package.json (checked by a test).
@@ -218,16 +219,44 @@ export function createCcusageClient(opts: CcusageClientOptions = {}): CcusageCli
   const timeoutMs = opts.timeoutMs ?? 60_000;
   const ttlMs = opts.ttlMs ?? 30_000;
   const offline = pricingMode(env) === "offline" ? "--offline" : "--no-offline";
-  const cache = new Map<string, { at: number; result: Promise<CcusageResult<unknown>> }>();
+  type Entry = {
+    at: number;
+    result: Promise<CcusageResult<unknown>>;
+    settled?: CcusageResult<unknown>; // set once result resolves
+    refreshing?: boolean;
+  };
+  const cache = new Map<string, Entry>();
   let versionPromise: Promise<string | null> | null = null;
 
-  // Concurrent page loads share one run; results are reused for ttlMs.
+  function start(key: string, load: () => Promise<CcusageResult<unknown>>): Entry {
+    const entry: Entry = { at: Date.now(), result: load() };
+    entry.result.then((r) => (entry.settled = r)).catch(() => {});
+    cache.set(key, entry);
+    return entry;
+  }
+
+  // Concurrent page loads share one run; results are fresh for ttlMs. After
+  // that a good result is still served at once while a new run replaces it
+  // in the background, so opening another tab never waits on ccusage again.
   function cached<T>(key: string, load: () => Promise<CcusageResult<T>>): Promise<CcusageResult<T>> {
     const hit = cache.get(key);
     if (hit && Date.now() - hit.at < ttlMs) return hit.result as Promise<CcusageResult<T>>;
-    const result = load();
-    cache.set(key, { at: Date.now(), result });
-    return result;
+    if (hit?.settled?.ok) {
+      if (!hit.refreshing) {
+        hit.refreshing = true;
+        const next = load();
+        next.then(
+          (r) => {
+            if (cache.get(key) !== hit) return;
+            if (r.ok) cache.set(key, { at: Date.now(), result: next, settled: r });
+            else hit.refreshing = false; // keep the last good result; retry on the next request
+          },
+          () => (hit.refreshing = false),
+        );
+      }
+      return hit.result as Promise<CcusageResult<T>>;
+    }
+    return start(key, load).result as Promise<CcusageResult<T>>;
   }
 
   async function report<T>(args: string[], parse: (json: unknown) => T): Promise<CcusageResult<T>> {
@@ -257,9 +286,8 @@ export function createCcusageClient(opts: CcusageClientOptions = {}): CcusageCli
   };
 }
 
-// One client per server process, so its result cache spans requests.
-let shared: CcusageClient | null = null;
+// One client per server process, so its result cache spans requests and
+// every route (see processSingleton).
 export function defaultCcusageClient(): CcusageClient {
-  shared ??= createCcusageClient();
-  return shared;
+  return processSingleton("ccusage.client", () => createCcusageClient());
 }
