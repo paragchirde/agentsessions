@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { formatCompact, formatDateTime, formatDuration, formatUSD } from "@/lib/format";
-import type { PlanView, WindowRow } from "@/lib/plan/evaluate";
+import { MIN_ACTIVE_MINUTES, PEAK_DAYS, type PlanView, type WindowRow } from "@/lib/plan/evaluate";
 import { getPlanReport } from "@/lib/plan/report";
 import { cx, EmptyState, Notice, PageHeader, Panel } from "../components/ui";
 import { PlanPicker } from "./plan-picker";
@@ -30,7 +30,7 @@ export default async function PlanPage() {
 
         <div className="grid gap-4 lg:grid-cols-2">
           <CurrentWindow view={view} />
-          <ThisMonth view={view} />
+          <ThisMonth view={view} known={!degraded} />
         </div>
 
         <Panel
@@ -41,7 +41,7 @@ export default async function PlanPage() {
         </Panel>
 
         <div className="grid gap-4 lg:grid-cols-2">
-          <PlansCompared view={view} />
+          <PlansCompared view={view} known={!degraded} />
           <RecentWindows view={view} />
         </div>
       </div>
@@ -79,7 +79,9 @@ function CurrentWindow({ view }: { view: PlanView }) {
       <Panel title="Current window" description="Claude counts usage in 5-hour windows that start with your first prompt.">
         <EmptyState title="No window open right now">
           The next Claude Code prompt starts a new 5-hour window.
-          {view.peak && <> Your busiest one so far used {formatCompact(view.peak.totalTokens)} tokens.</>}
+          {view.peak && (
+            <> Your busiest one in the last {PEAK_DAYS} days used {formatCompact(view.peak.totalTokens)} tokens.</>
+          )}
         </EmptyState>
       </Panel>
     );
@@ -94,19 +96,31 @@ function CurrentWindow({ view }: { view: PlanView }) {
         <Stat
           label="Burn rate"
           value={a.costPerHour === null ? "—" : `${formatUSD(a.costPerHour)}/h`}
-          sub={a.tokensPerMinute === null ? undefined : `${formatCompact(Math.round(a.tokensPerMinute))} tokens/min`}
+          sub={
+            !a.settled
+              ? `After ${MIN_ACTIVE_MINUTES} min of use`
+              : a.tokensPerMinute === null
+                ? undefined
+                : `${formatCompact(Math.round(a.tokensPerMinute))} tokens/min`
+          }
         />
         <Stat
           label="At this pace"
-          value={formatUSD(a.projectedCost)}
-          sub={a.projectedTokens === null ? undefined : `${formatCompact(a.projectedTokens)} tokens by ${time(a.end)}`}
+          value={a.settled ? formatUSD(a.projectedCost) : "—"}
+          sub={
+            !a.settled
+              ? "Too early to tell"
+              : a.projectedTokens === null
+                ? undefined
+                : `${formatCompact(a.projectedTokens)} tokens by ${time(a.end)}`
+          }
         />
       </div>
       {a.shareOfPeak !== null && view.peak && (
         <div className="mt-5">
           <Meter
             share={a.shareOfPeak}
-            label={`${Math.round(a.shareOfPeak * 100)}% of your busiest window (${formatCompact(view.peak.totalTokens)} tokens on ${formatDateTime(Date.parse(view.peak.start))}). Plan limits aren't published in tokens, so your own peak is the yardstick.`}
+            label={`${a.settled ? "At this pace, " : "So far, "}${Math.round(a.shareOfPeak * 100)}% of your busiest window in the last ${PEAK_DAYS} days (${formatCompact(view.peak.totalTokens)} tokens on ${formatDateTime(Date.parse(view.peak.start))}). Plan limits aren't published in tokens, so your own peak is the yardstick.`}
           />
         </div>
       )}
@@ -114,34 +128,50 @@ function CurrentWindow({ view }: { view: PlanView }) {
   );
 }
 
-function ThisMonth({ view }: { view: PlanView }) {
+// `known` is false when ccusage couldn't run: no windows means no data, not
+// a month of zero spend.
+function ThisMonth({ view, known }: { view: PlanView; known: boolean }) {
   const m = view.month;
   const price = view.price;
   const flat = price !== null;
-  const net = flat ? m.apiValue - price : null;
+  const net = flat ? m.compared - price : null;
+  const pace = m.basis === "pace";
   return (
-    <Panel title={m.label} description={`Day ${m.dayOfMonth} of ${m.daysInMonth} · ${m.windows} ${m.windows === 1 ? "window" : "windows"}`}>
+    <Panel
+      title={m.label}
+      description={`Day ${m.dayOfMonth} of ${m.daysInMonth}${known ? ` · ${m.windows} ${m.windows === 1 ? "window" : "windows"}` : ""}`}
+    >
       <div className="grid grid-cols-3 gap-4">
-        <Stat label="At API prices" value={formatUSD(m.apiValue)} sub="Claude Code this month" />
-        <Stat label="Month-end pace" value={formatUSD(m.projectedApiValue)} sub={m.projectedApiValue === null ? "After the first day" : "If this pace holds"} />
+        <Stat label="At API prices" value={known ? formatUSD(m.apiValue) : "—"} sub="Claude Code this month" />
+        <Stat
+          label="Month-end pace"
+          value={known ? formatUSD(m.projectedApiValue) : "—"}
+          sub={m.projectedApiValue === null ? "After the first day" : "If this pace holds"}
+        />
         <Stat label={view.plan.label} value={flat ? formatUSD(price) : "Per token"} sub={flat ? "per month" : "You pay the API column"} />
       </div>
       <p className="mt-5 text-[13px] leading-[1.55] text-body">
-        {!flat ? (
+        {!known ? (
+          <>Usage can&apos;t be priced until ccusage runs.</>
+        ) : !flat ? (
           <>You pay per token, so this month costs {formatUSD(m.apiValue)} so far. The comparison shows what each flat plan would have cost instead.</>
         ) : net! >= 0 ? (
           <>
-            Your plan has covered <span className="font-semibold text-ink">{formatUSD(m.apiValue)}</span> of API-priced usage
-            for {formatUSD(price)}: <span className="font-semibold text-ink">{formatUSD(net)}</span> more than it costs
-            {price > 0 && <> ({(m.apiValue / price).toFixed(1)}× its price)</>}.
+            {pace ? "At this pace your plan covers " : "Your plan has already covered "}
+            <span className="font-semibold text-ink">{formatUSD(m.compared)}</span> of API-priced usage
+            {pace ? " this month" : ""} for {formatUSD(price)}:{" "}
+            <span className="font-semibold text-ink">{formatUSD(net)}</span> more than it costs
+            {price > 0 && <> ({(m.compared / price).toFixed(1)}× its price)</>}.
+          </>
+        ) : pace ? (
+          <>
+            At this pace the month comes to {formatUSD(m.compared)} at API prices, {formatUSD(-net!)} less than the plan
+            costs. Paying per token would be cheaper unless usage picks up.
           </>
         ) : (
           <>
-            So far this month you&apos;ve used {formatUSD(m.apiValue)} at API prices, {formatUSD(-net!)} less than the plan
-            costs.
-            {m.projectedApiValue !== null && m.projectedApiValue >= price
-              ? " At this pace it pays for itself by month end."
-              : " Paying per token would have been cheaper so far."}
+            So far this month you&apos;ve used {formatUSD(m.apiValue)} at API prices. There&apos;s a pace to compare with
+            the plan after the first day.
           </>
         )}
       </p>
@@ -149,12 +179,13 @@ function ThisMonth({ view }: { view: PlanView }) {
   );
 }
 
-function PlansCompared({ view }: { view: PlanView }) {
-  const api = view.month.apiValue;
+function PlansCompared({ view, known }: { view: PlanView; known: boolean }) {
+  const api = view.month.compared;
+  const basis = view.month.basis === "pace" ? "at this month's pace" : "so far this month";
   return (
     <Panel
       title="Plans compared"
-      description="This month's Claude Code usage priced per token, against each flat plan. A flat plan is capped by its usage limits, so a big number here can also mean you'd hit them."
+      description={`Claude Code usage priced per token ${basis}, against each flat plan. A flat plan is capped by its usage limits, so a big number here can also mean you'd hit them.`}
     >
       <table className="w-full text-[13px]">
         <thead>
@@ -167,7 +198,7 @@ function PlansCompared({ view }: { view: PlanView }) {
         <tbody className="divide-y divide-hairline-soft">
           <tr>
             <td className="py-2 text-ink">API (pay as you go){view.settings.plan === "api" && <Yours />}</td>
-            <td className="py-2 text-right tabular-nums text-body">{formatUSD(api)}</td>
+            <td className="py-2 text-right tabular-nums text-body">{known ? formatUSD(api) : "—"}</td>
             <td className="py-2 text-right tabular-nums text-muted">—</td>
           </tr>
           {view.comparison.map((p) => (
@@ -177,8 +208,10 @@ function PlansCompared({ view }: { view: PlanView }) {
                 {view.settings.plan === p.id && <Yours />}
               </td>
               <td className="py-2 text-right tabular-nums text-body">{formatUSD(p.price)}</td>
-              <td className={cx("py-2 text-right tabular-nums", p.net !== null && p.net >= 0 ? "text-success" : "text-muted")}>
-                {p.net === null ? "—" : p.net >= 0 ? `saves ${formatUSD(p.net)}` : `costs ${formatUSD(-p.net)} more`}
+              <td
+                className={cx("py-2 text-right tabular-nums", known && p.net !== null && p.net >= 0 ? "text-success" : "text-muted")}
+              >
+                {!known || p.net === null ? "—" : p.net >= 0 ? `saves ${formatUSD(p.net)}` : `costs ${formatUSD(-p.net)} more`}
               </td>
             </tr>
           ))}

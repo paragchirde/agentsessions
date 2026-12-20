@@ -15,7 +15,7 @@ if (args.includes("--version")) {
 
 switch (mode) {
   case "ok":
-    process.stdout.write(readFileSync(path.join(fixtures, args[0] === "daily" ? "daily.json" : "session.json")));
+    process.stdout.write(readFileSync(path.join(fixtures, args[0] === "daily" ? "daily.json" : args[0] === "blocks" ? "blocks.json" : "session.json")));
     break;
   case "echo": {
     // A valid report whose one session id records how we were invoked.

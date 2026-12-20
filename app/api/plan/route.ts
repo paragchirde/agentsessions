@@ -1,23 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { savePlan } from "@/lib/plan/store";
 import { parsePlanSettings } from "@/lib/plan/types";
-
-// Only this app's own pages may write. An Origin of "null" (sandboxed
-// frames, some redirects) or one that can't be parsed is refused, not
-// trusted.
-function sameOrigin(request: NextRequest): boolean {
-  const origin = request.headers.get("origin");
-  if (!origin) return true; // same-origin fetches from older browsers
-  try {
-    return new URL(origin).host === request.headers.get("host");
-  } catch {
-    return false;
-  }
-}
+import { isSameOrigin } from "@/lib/http/same-origin";
 
 // PUT /api/plan {plan, customMonthly} — saves which plan the user pays for.
+// Only this app's own pages may write.
 export async function PUT(request: NextRequest) {
-  if (!sameOrigin(request)) {
+  if (!isSameOrigin(request.headers)) {
     return NextResponse.json({ error: "Cross-origin writes are not allowed" }, { status: 403 });
   }
   if (!request.headers.get("content-type")?.startsWith("application/json")) {
