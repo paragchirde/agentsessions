@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { createFileCache } from "./file-cache";
 import { forEachLine, mapLimit } from "./lines";
+import { trackScan } from "./progress";
 import {
   cleanPromptText,
   extractText,
@@ -108,7 +109,7 @@ async function parseTranscript(filePath: string) {
   };
 }
 
-const fileCache = createFileCache(parseTranscript);
+const fileCache = createFileCache(parseTranscript, "openclaw.sessions");
 
 // Prompts and replies, for message search.
 async function parseTranscriptMessages(filePath: string): Promise<SessionMessage[]> {
@@ -126,7 +127,7 @@ async function parseTranscriptMessages(filePath: string): Promise<SessionMessage
   return out;
 }
 
-const messageCache = createFileCache(parseTranscriptMessages);
+const messageCache = createFileCache(parseTranscriptMessages, "openclaw.messages");
 
 // Live transcripts under every agent's sessions/ directory.
 async function transcriptFiles(stateDir: string): Promise<string[]> {
@@ -159,8 +160,10 @@ export function createOpenclawAdapter(stateDir: string = openclawStateDir()): Ag
       const files = await transcriptFiles(stateDir);
 
       const out: SessionSummary[] = [];
+      const scan = trackScan("openclaw", files.length);
       for (const file of files) {
         const cached = await fileCache.get(file).catch(() => null);
+        scan.tick();
         if (!cached) continue;
         const p = cached.value;
         if (p.userTurns + p.assistant === 0) continue;
@@ -196,6 +199,7 @@ export function createOpenclawAdapter(stateDir: string = openclawStateDir()): Ag
           subagentCount: 0,
         });
       }
+      scan.end();
       return out;
     },
 

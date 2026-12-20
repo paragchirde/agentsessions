@@ -1,3 +1,4 @@
+import { ScanProgress } from "./components/scan-progress";
 import { Skeleton } from "./components/ui";
 
 // Shown while the session list is read from disk.
@@ -10,6 +11,7 @@ export default function Loading() {
         ))}
       </div>
       <div className="space-y-3 px-4 py-5 sm:px-6">
+        <ScanProgress />
         <Skeleton className="h-9" />
         <div className="divide-y divide-hairline-soft rounded-xl border border-hairline bg-surface">
           {Array.from({ length: 8 }, (_, i) => (

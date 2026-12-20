@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { processSingleton } from "../process-cache";
 
 // Which project a session's folder belongs to, and what to call it.
 //
@@ -87,8 +88,8 @@ async function resolve(cwd: string, home: string): Promise<ProjectIdentity> {
 }
 
 // Sessions share a handful of folders, so each is looked up once per server
-// process.
-const cache = new Map<string, Promise<ProjectIdentity>>();
+// process, shared by every route.
+const cache = processSingleton("projects", () => new Map<string, Promise<ProjectIdentity>>());
 
 export function identifyProject(cwd: string, home: string = os.homedir()): Promise<ProjectIdentity> {
   const key = `${home}\u0000${cwd}`;

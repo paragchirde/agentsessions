@@ -4,6 +4,7 @@ import path from "node:path";
 import { createFileCache } from "./file-cache";
 import { claudeWorktreeName } from "./projects";
 import { forEachLine, mapLimit } from "./lines";
+import { trackScan } from "./progress";
 import {
   cleanPromptText,
   extractText,
@@ -216,7 +217,7 @@ function touch(list: string[], name: string | null) {
   if (list.length > MAX_NAMES) list.shift();
 }
 
-const fileCache = createFileCache(parseFile);
+const fileCache = createFileCache(parseFile, "claude.sessions");
 
 // Main-thread prompts and replies, for message search. A reply is written
 // one content block per line, and a block can repeat across streaming
@@ -248,7 +249,7 @@ async function parseMessages(filePath: string): Promise<SessionMessage[]> {
   return out;
 }
 
-const messageCache = createFileCache(parseMessages);
+const messageCache = createFileCache(parseMessages, "claude.messages");
 
 // A session is its main transcript plus any subagent transcripts.
 type SessionFiles = {
@@ -388,7 +389,14 @@ export function createClaudeAdapter(roots: string[] = claudeRoots()): AgentAdapt
 
     async listSessions() {
       const files = await discover(roots);
-      const built = await Promise.all(files.map((f) => buildSession(f).catch(() => null)));
+      const scan = trackScan("claude", files.length);
+      const built = await Promise.all(
+        files.map((f) =>
+          buildSession(f)
+            .catch(() => null)
+            .finally(scan.tick),
+        ),
+      ).finally(scan.end);
 
       // A session id found under two roots keeps its most recently touched copy.
       const byId = new Map<string, SessionSummary>();

@@ -4,6 +4,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { createFileCache } from "./file-cache";
 import { forEachLine, mapLimit } from "./lines";
+import { trackScan } from "./progress";
 import {
   cleanPromptText,
   extractText,
@@ -201,7 +202,7 @@ async function parseRollout(filePath: string): Promise<CodexParse> {
   return p;
 }
 
-const fileCache = createFileCache(parseRollout);
+const fileCache = createFileCache(parseRollout, "codex.sessions");
 
 // Prompts and replies, for message search. Prompts come from user_message
 // events; older rollouts without them fall back to response_item messages,
@@ -254,7 +255,7 @@ async function parseRolloutMessages(filePath: string): Promise<{ id: string | nu
   return { id, messages: sawUserEvent ? events : fallback };
 }
 
-const messageCache = createFileCache(parseRolloutMessages);
+const messageCache = createFileCache(parseRolloutMessages, "codex.messages");
 
 const ROLLOUT = /\.jsonl(\.zst)?$/;
 
@@ -320,6 +321,7 @@ export function createCodexAdapter(home: string = codexHome()): AgentAdapter {
         ...bases.map((b) => walk(b)),
       ]);
 
+      const scan = trackScan("codex", fileLists.reduce((n, l) => n + l.length, 0));
       const built = await Promise.all(
         bases.flatMap((base, i) =>
           fileLists[i].map(async (file): Promise<SessionSummary | null> => {
@@ -362,8 +364,8 @@ export function createCodexAdapter(home: string = codexHome()): AgentAdapter {
               subagentCount: 0,
             };
           }),
-        ),
-      );
+        ).map((pending) => pending.finally(scan.tick)),
+      ).finally(scan.end);
 
       // A rollout can exist both live and archived; keep the newest copy.
       const byId = new Map<string, SessionSummary>();
