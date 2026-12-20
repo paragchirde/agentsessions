@@ -6,11 +6,12 @@ import {
   num,
   obj,
   projectName,
+  searchText,
   str,
   topModel,
   UsageTally,
 } from "./parse-utils";
-import type { AgentAdapter, SessionSummary } from "./types";
+import type { AgentAdapter, SessionMessage, SessionMessages, SessionSummary } from "./types";
 
 // OpenCode (1.x) keeps everything in one SQLite database:
 //   ${XDG_DATA_HOME:-~/.local/share}/opencode/opencode.db
@@ -162,6 +163,7 @@ export function createOpencodeAdapter(dbPath: string = opencodeDbPath()): AgentA
             id,
             usageKey: id,
             projectPath,
+            projectRoot: projectPath,
             projectDirKey: projectPath,
             projectName: projectName(projectPath),
             title: realTitle(str(s.title)),
@@ -169,6 +171,8 @@ export function createOpencodeAdapter(dbPath: string = opencodeDbPath()): AgentA
             lastPrompt: prompts[prompts.length - 1] ?? null,
             messageCount: userTurns + assistant,
             gitBranch: null,
+            branches: [],
+            worktrees: [],
             version: str(s.version),
             firstTimestamp: created ? new Date(created).toISOString() : null,
             lastTimestamp: updated ? new Date(updated).toISOString() : null,
@@ -187,6 +191,45 @@ export function createOpencodeAdapter(dbPath: string = opencodeDbPath()): AgentA
         return out;
       } catch {
         // Not a database, or a schema this version doesn't know.
+        return [];
+      } finally {
+        db.close();
+      }
+    },
+
+    async listMessages() {
+      const db = await openReadOnly(dbPath);
+      if (!db) return [];
+      try {
+        // Text parts only, joined to their message's role; archived sessions
+        // stay hidden as they do in the list.
+        const rows = db
+          .prepare(
+            `select p.session_id as session_id,
+                    json_extract(m.data, '$.role') as role,
+                    json_extract(p.data, '$.text') as text,
+                    json_extract(p.data, '$.synthetic') as synthetic,
+                    p.time_created as at
+               from part p
+               join message m on m.id = p.message_id
+               join session s on s.id = p.session_id
+              where json_extract(p.data, '$.type') = 'text' and s.time_archived is null
+              order by p.time_created, p.id`,
+          )
+          .all();
+        const bySession = new Map<string, SessionMessage[]>();
+        for (const r of rows) {
+          const role = r.role === "user" || r.role === "assistant" ? r.role : null;
+          if (!role || r.synthetic) continue;
+          const raw = str(r.text) ?? "";
+          const text = searchText(role === "user" ? cleanPromptText(raw) : raw);
+          if (!text) continue;
+          const sid = String(r.session_id);
+          const at = num(r.at) ? new Date(num(r.at)).toISOString() : null;
+          (bySession.get(sid) ?? bySession.set(sid, []).get(sid)!).push({ role, text, at });
+        }
+        return [...bySession].map(([id, messages]): SessionMessages => ({ agent: "opencode", id, messages }));
+      } catch {
         return [];
       } finally {
         db.close();

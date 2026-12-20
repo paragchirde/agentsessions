@@ -7,7 +7,8 @@ import { Logo } from "./logo";
 import { ThemeToggle } from "./theme-toggle";
 import { cx } from "./ui";
 
-const TABS = [
+// Also listed in the first-run welcome.
+export const TABS = [
   { label: "Sessions", href: "/" },
   { label: "Analytics", href: "/analytics" },
   { label: "Budgets", href: "/budgets" },

@@ -11,6 +11,7 @@ import { modelPrices } from "@/lib/usage/pricing";
 import { AGENT_COLOR, agentColor, OTHER_COLOR } from "../components/agent-colors";
 import { ChevronDownIcon, DownloadIcon } from "../components/icons";
 import { Badge, buttonClass, cx, EmptyState, Notice, PageHeader, Panel, Swatch } from "../components/ui";
+import { PagedTable } from "../components/pager";
 import { Menu, menuItemClass } from "../components/ui-client";
 import {
   ActivityCalendar,
@@ -86,7 +87,7 @@ export default async function AnalyticsPage({
   const calendarDays = lastWeeks(a.byDay, CALENDAR_WEEKS);
   const dist = a.distribution;
 
-  const modelRows: BarRow[] = a.byModel.slice(0, 10).map((m) => ({
+  const modelRows: BarRow[] = a.byModel.map((m) => ({
     key: m.model,
     label: m.model,
     value: priced ? (m.cost ?? 0) : m.total,
@@ -101,9 +102,7 @@ export default async function AnalyticsPage({
     ],
   }));
 
-  const topProjects = a.byProject.slice(0, 8);
-  const restProjects = a.byProject.slice(8);
-  const projectRows: BarRow[] = topProjects.map((r) => ({
+  const projectRows: BarRow[] = a.byProject.map((r) => ({
     key: r.key,
     label: r.projectPath ? r.projectName : "Unattributed",
     value: priced ? (r.cost ?? 0) : r.total,
@@ -115,19 +114,6 @@ export default async function AnalyticsPage({
       `${formatCompact(r.total)} tokens`,
     ],
   }));
-  if (restProjects.length) {
-    const cost = restProjects.reduce((n, r) => n + (r.cost ?? 0), 0);
-    const total = restProjects.reduce((n, r) => n + r.total, 0);
-    projectRows.push({
-      key: "__more",
-      label: `${restProjects.length} more project${restProjects.length === 1 ? "" : "s"}`,
-      value: priced ? cost : total,
-      valueLabel: money(cost, total),
-      color: OTHER_COLOR,
-      tip: restProjects.slice(0, 6).map((r) => `${r.projectName}: ${money(r.cost, r.total)}`),
-    });
-  }
-
   const totalWeight = a.byAgent.reduce((n, r) => n + (priced ? (r.cost ?? 0) : r.total), 0);
   const agentSegments = a.byAgent.map((r) => ({
     key: r.agent,
@@ -138,7 +124,7 @@ export default async function AnalyticsPage({
     tip: `${formatNumber(r.sessions)} sessions`,
   }));
 
-  const branches = a.byBranch.slice(0, 10);
+  const branches = a.byBranch;
   const branchMax = Math.max(...branches.map((b) => (priced ? (b.cost ?? 0) : b.total)), Number.EPSILON);
   const exportQuery = allTime ? "" : `&since=${a.window.since}`;
   const empty = p.total === 0;
@@ -367,8 +353,8 @@ export default async function AnalyticsPage({
                 )}
               </Panel>
 
-              <Panel title={priced ? "Spend by model" : "Tokens by model"} description="Top 10. Hover for the token mix.">
-                {modelRows.length ? <BarList rows={modelRows} mono /> : noUsage}
+              <Panel title={priced ? "Spend by model" : "Tokens by model"} description="Highest first. Hover for the token mix.">
+                {modelRows.length ? <BarList rows={modelRows} mono pageSize={10} noun="models" /> : noUsage}
               </Panel>
             </div>
 
@@ -403,51 +389,53 @@ export default async function AnalyticsPage({
 
             <div className="grid gap-4 lg:grid-cols-2">
               <Panel title={priced ? "Spend by project" : "Tokens by project"} description="A project worked on with several agents is one row.">
-                {projectRows.length ? <BarList rows={projectRows} /> : noUsage}
+                {projectRows.length ? <BarList rows={projectRows} pageSize={8} noun="projects" /> : noUsage}
               </Panel>
 
-              <Panel title="By branch" description="Top 10 project branches.">
+              <Panel title="By branch" description="Project branches, highest first.">
                 {branches.length === 0 ? (
                   <EmptyState title="No branches recorded" className="py-10">
                     No session in this period recorded a git branch.
                   </EmptyState>
                 ) : (
-                  <div className="-mx-1 overflow-x-auto">
-                    <table className="w-full text-left text-[13px]">
-                      <thead className="text-[12px] text-muted">
-                        <tr className="border-b border-hairline">
-                          <th className="px-1 py-2 font-medium">Project</th>
-                          <th className="px-1 py-2 font-medium">Branch</th>
-                          <th className="px-1 py-2 text-right font-medium">Sessions</th>
-                          <th className="px-1 py-2 text-right font-medium">{priced ? "Spend" : "Tokens"}</th>
+                  <PagedTable
+                    pageSize={10}
+                    noun="branches"
+                    wrapperClassName="-mx-1 overflow-x-auto"
+                    className="w-full text-left text-[13px]"
+                    headClassName="text-[12px] text-muted"
+                    bodyClassName="divide-y divide-hairline-soft tabular-nums"
+                    head={
+                      <tr className="border-b border-hairline">
+                        <th className="px-1 py-2 font-medium">Project</th>
+                        <th className="px-1 py-2 font-medium">Branch</th>
+                        <th className="px-1 py-2 text-right font-medium">Sessions</th>
+                        <th className="px-1 py-2 text-right font-medium">{priced ? "Spend" : "Tokens"}</th>
+                      </tr>
+                    }
+                    rows={branches.map((b) => {
+                      const v = priced ? (b.cost ?? 0) : b.total;
+                      return (
+                        <tr key={`${b.projectPath}\u0000${b.branch}`}>
+                          <td className="max-w-[140px] truncate px-1 py-2 text-body-strong">{b.projectName}</td>
+                          <td className="max-w-[180px] truncate px-1 py-2 font-mono text-[12px] text-body">{b.branch}</td>
+                          <td className="px-1 py-2 text-right text-muted">{b.sessions}</td>
+                          <td className="px-1 py-2 text-right">
+                            {/* inline bar: the table stays the record, the bar makes it scannable */}
+                            <span className="flex items-center justify-end gap-2.5">
+                              <span className="hidden h-2 w-16 sm:flex" aria-hidden>
+                                <span
+                                  className="ml-auto h-full rounded-l-[3px]"
+                                  style={{ width: `max(2px, ${(v / branchMax) * 100}%)`, background: "var(--viz-bar)" }}
+                                />
+                              </span>
+                              <span className="w-16 font-medium text-ink">{money(b.cost, b.total)}</span>
+                            </span>
+                          </td>
                         </tr>
-                      </thead>
-                      <tbody className="divide-y divide-hairline-soft tabular-nums">
-                        {branches.map((b) => {
-                          const v = priced ? (b.cost ?? 0) : b.total;
-                          return (
-                            <tr key={`${b.projectPath}\u0000${b.branch}`}>
-                              <td className="max-w-[140px] truncate px-1 py-2 text-body-strong">{b.projectName}</td>
-                              <td className="max-w-[180px] truncate px-1 py-2 font-mono text-[12px] text-body">{b.branch}</td>
-                              <td className="px-1 py-2 text-right text-muted">{b.sessions}</td>
-                              <td className="px-1 py-2 text-right">
-                                {/* inline bar: the table stays the record, the bar makes it scannable */}
-                                <span className="flex items-center justify-end gap-2.5">
-                                  <span className="hidden h-2 w-16 sm:flex" aria-hidden>
-                                    <span
-                                      className="ml-auto h-full rounded-l-[3px]"
-                                      style={{ width: `max(2px, ${(v / branchMax) * 100}%)`, background: "var(--viz-bar)" }}
-                                    />
-                                  </span>
-                                  <span className="w-16 font-medium text-ink">{money(b.cost, b.total)}</span>
-                                </span>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                      );
+                    })}
+                  />
                 )}
               </Panel>
             </div>
@@ -459,7 +447,9 @@ export default async function AnalyticsPage({
                 ) : (
                   <BarList
                     mono
-                    rows={a.byTool.slice(0, 10).map((t) => ({
+                    pageSize={10}
+                    noun="tools"
+                    rows={a.byTool.map((t) => ({
                       key: t.tool,
                       label: t.tool,
                       value: t.count,

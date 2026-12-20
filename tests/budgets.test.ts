@@ -144,6 +144,7 @@ describe("spend per scope", () => {
       daily: [],
       modifiedAt: 0,
       ...over,
+      projectRoot: over.projectRoot ?? over.projectPath ?? "/code/infra",
     }) as SessionSummary;
   const usage = (over: Partial<SessionUsage>): SessionUsage => ({
     agent: "claude",
@@ -169,6 +170,7 @@ describe("spend per scope", () => {
       usage({ usageKey: "a", cost: 6, models: [{ model: "m", tokens: tokens(300), cost: 6 }] }),
       usage({ usageKey: "b", cost: 2, lastActivity: "2026-12-15T10:00:00Z", models: [{ model: "m", tokens: tokens(0), cost: 2 }] }),
       usage({ agent: "codex", usageKey: "c", cost: 3, models: [{ model: "m", tokens: tokens(5), cost: 3 }] }),
+      usage({ usageKey: "d", cost: 1, lastActivity: "2026-12-15T11:00:00Z", models: [{ model: "m", tokens: tokens(0), cost: 1 }] }),
     ],
     sessions: [
       session({
@@ -181,6 +183,8 @@ describe("spend per scope", () => {
       }),
       session({ usageKey: "b", projectPath: "/code/infra/worktrees/x" }),
       session({ agent: "codex", usageKey: "c", projectPath: "/code/web", daily: [{ date: "2026-12-14", model: "m", tokens: tokens(5) }] }),
+      // a linked git worktree outside the repo's folder, grouped under the repo
+      session({ usageKey: "d", projectPath: "/code/infra-hotfix", projectRoot: "/code/infra" }),
     ],
     clientOf: (p) => (p.startsWith("/code/web") ? "Acme" : null),
   };
@@ -191,11 +195,11 @@ describe("spend per scope", () => {
     expect(Object.fromEntries(scopeSeries({ kind: "agent", agent: "codex" }, idx))).toEqual({ "2026-12-14": 3 });
   });
 
-  it("spreads each session's cost over its days, including sub-folders of a project", () => {
+  it("spreads each session's cost over its days, including sub-folders and worktrees of a project", () => {
     const infra = scopeSeries({ kind: "project", path: "/code/infra", name: "infra" }, idx);
-    // a: 6 split 1:2; b: no per-day tokens, so on its last active day
+    // a: 6 split 1:2; b and d: no per-day tokens, so on their last active day
     expect(infra.get("2026-12-14")).toBeCloseTo(2, 9);
-    expect(infra.get(today)).toBeCloseTo(4 + 2, 9);
+    expect(infra.get(today)).toBeCloseTo(4 + 2 + 1, 9);
     expect(Object.fromEntries(scopeSeries({ kind: "client", name: "Acme" }, idx))).toEqual({ "2026-12-14": 3 });
   });
 });

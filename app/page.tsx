@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { detectAgents } from "@/lib/agents/detect";
 import { isAgentId } from "@/lib/agents/types";
 import { MODELS } from "@/lib/models";
 import { getSessionCosts, listProjectGroups } from "@/lib/sessions";
@@ -24,7 +25,7 @@ export default async function SessionsPage({
 }) {
   // Not awaited: costs stream in once ccusage finishes, after the list shows.
   const costs = getSessionCosts();
-  const [sp, { groups, readAt }] = await Promise.all([searchParams, readSessions()]);
+  const [sp, { groups, readAt }, agents] = await Promise.all([searchParams, readSessions(), detectAgents()]);
   // Prices for the resume cost estimate: every registry model plus whatever
   // the sessions actually ran on.
   const prices = await modelPrices([
@@ -36,6 +37,7 @@ export default async function SessionsPage({
   return (
     <SessionBrowser
       groups={groups}
+      agents={agents}
       prices={prices}
       costs={costs}
       now={readAt}

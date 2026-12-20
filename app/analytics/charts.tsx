@@ -20,7 +20,10 @@ import {
 } from "@/lib/query/buckets";
 import { calendar, rhythm, weekdayName, type Distribution } from "@/lib/query/stats";
 import { ChevronRightIcon } from "../components/icons";
+import { Pager, usePagination } from "../components/pager";
 import { Segmented } from "../components/ui-client";
+
+const TABLE_PAGE_SIZE = 12; // rows per page in the "Show data table" tables
 
 export type Series = { key: string; label: string; color: string };
 export type Metric = "cost" | "tokens";
@@ -185,6 +188,8 @@ export function SpendOverTime({ days, series, metric }: { days: DayPoint[]; seri
   const { top, ticks } = niceScale(Math.max(...totals, avg ?? 0, 0));
   const n = buckets.length;
   const step = labelStep(n, granularity);
+  // The data table under the chart, newest first, a page at a time.
+  const tablePages = usePagination(n, TABLE_PAGE_SIZE, granularity);
   const avgLabel =
     avg === null
       ? null
@@ -321,9 +326,9 @@ export function SpendOverTime({ days, series, metric }: { days: DayPoint[]; seri
 
       <details className="group/table mt-4 text-[12px] text-muted">
         <DetailsSummary>Show data table</DetailsSummary>
-        <div className="mt-2 max-h-64 overflow-auto rounded-lg border border-hairline">
+        <div className="mt-2 overflow-x-auto rounded-lg border border-hairline">
           <table className="w-full text-left tabular-nums">
-            <thead className="sticky top-0 bg-surface-soft text-muted">
+            <thead className="bg-surface-soft text-muted">
               <tr>
                 <th className="px-3 py-1.5 font-medium">{g.column}</th>
                 {series.map((s) => (
@@ -336,8 +341,8 @@ export function SpendOverTime({ days, series, metric }: { days: DayPoint[]; seri
               </tr>
             </thead>
             <tbody className="divide-y divide-hairline-soft text-body">
-              {[...buckets].reverse().map((b, ri) => {
-                const i = n - 1 - ri;
+              {tablePages.slice([...buckets.keys()].reverse()).map((i) => {
+                const b = buckets[i];
                 return (
                   <tr key={b.key}>
                     <td className="px-3 py-1">{b.tipLabel}</td>
@@ -352,6 +357,7 @@ export function SpendOverTime({ days, series, metric }: { days: DayPoint[]; seri
             </tbody>
           </table>
         </div>
+        <Pager pagination={tablePages} noun="rows" className="mt-2" />
       </details>
     </div>
   );
@@ -370,51 +376,67 @@ export type BarRow = {
   tip?: string[]; // extra tooltip lines
 };
 
-export function BarList({ rows, mono = false }: { rows: BarRow[]; mono?: boolean }) {
+// With pageSize, long lists show a page at a time. Bars stay scaled to the
+// largest row of the whole list, so pages compare with each other.
+export function BarList({
+  rows,
+  mono = false,
+  pageSize,
+  noun,
+}: {
+  rows: BarRow[];
+  mono?: boolean;
+  pageSize?: number;
+  noun?: string;
+}) {
   const [active, setActive] = useState<string | null>(null);
+  const pagination = usePagination(rows.length, pageSize ?? Math.max(rows.length, 1));
   const max = Math.max(...rows.map((r) => r.value), Number.EPSILON);
   return (
-    <ul className="-mx-2" onMouseLeave={() => setActive(null)}>
-      {rows.map((r) => (
-        <li
-          key={r.key}
-          tabIndex={0}
-          onMouseEnter={() => setActive(r.key)}
-          onFocus={() => setActive(r.key)}
-          onBlur={() => setActive(null)}
-          className={`relative grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_auto] items-center gap-x-3 rounded-md px-2 py-[7px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40 ${
-            active === r.key ? "bg-ink/[0.04]" : ""
-          }`}
-        >
-          <span className="min-w-0">
-            <span className={`block truncate text-[13px] leading-tight text-body-strong ${mono ? "font-mono text-[12.5px]" : ""}`}>
-              {r.label}
+    <>
+      <ul className="-mx-2" onMouseLeave={() => setActive(null)}>
+        {pagination.slice(rows).map((r) => (
+          <li
+            key={r.key}
+            tabIndex={0}
+            onMouseEnter={() => setActive(r.key)}
+            onFocus={() => setActive(r.key)}
+            onBlur={() => setActive(null)}
+            className={`relative grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_auto] items-center gap-x-3 rounded-md px-2 py-[7px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40 ${
+              active === r.key ? "bg-ink/[0.04]" : ""
+            }`}
+          >
+            <span className="min-w-0">
+              <span className={`block truncate text-[13px] leading-tight text-body-strong ${mono ? "font-mono text-[12.5px]" : ""}`}>
+                {r.label}
+              </span>
+              {r.meta && <span className="mt-0.5 block truncate text-[11.5px] leading-tight text-muted-soft">{r.meta}</span>}
             </span>
-            {r.meta && <span className="mt-0.5 block truncate text-[11.5px] leading-tight text-muted-soft">{r.meta}</span>}
-          </span>
-          <span className="flex h-2 items-center">
-            {r.note ? (
-              <span className="rounded-md bg-surface-soft px-1.5 py-px text-[11px] font-medium text-muted">{r.note}</span>
-            ) : (
-              <span
-                // A 4px radius on a sliver draws a half-moon; small bars stay square-ish.
-                className={`h-2 ${r.value / max < 0.03 ? "rounded-r-[1px]" : "rounded-r-[4px]"}`}
-                style={{ width: `max(3px, ${(r.value / max) * 100}%)`, background: r.color ?? "var(--viz-bar)" }}
-              />
+            <span className="flex h-2 items-center">
+              {r.note ? (
+                <span className="rounded-md bg-surface-soft px-1.5 py-px text-[11px] font-medium text-muted">{r.note}</span>
+              ) : (
+                <span
+                  // A 4px radius on a sliver draws a half-moon; small bars stay square-ish.
+                  className={`h-2 ${r.value / max < 0.03 ? "rounded-r-[1px]" : "rounded-r-[4px]"}`}
+                  style={{ width: `max(3px, ${(r.value / max) * 100}%)`, background: r.color ?? "var(--viz-bar)" }}
+                />
+              )}
+            </span>
+            <span className="min-w-[3.5rem] text-right text-[12.5px] font-medium tabular-nums text-ink">{r.valueLabel}</span>
+            {active === r.key && r.tip && r.tip.length > 0 && (
+              <Tooltip className="bottom-full right-2 mb-1">
+                <div className="mb-0.5 font-medium text-on-inverse">{r.label}</div>
+                {r.tip.map((t) => (
+                  <div key={t}>{t}</div>
+                ))}
+              </Tooltip>
             )}
-          </span>
-          <span className="min-w-[3.5rem] text-right text-[12.5px] font-medium tabular-nums text-ink">{r.valueLabel}</span>
-          {active === r.key && r.tip && r.tip.length > 0 && (
-            <Tooltip className="bottom-full right-2 mb-1">
-              <div className="mb-0.5 font-medium text-on-inverse">{r.label}</div>
-              {r.tip.map((t) => (
-                <div key={t}>{t}</div>
-              ))}
-            </Tooltip>
-          )}
-        </li>
-      ))}
-    </ul>
+          </li>
+        ))}
+      </ul>
+      <Pager pagination={pagination} noun={noun} className="mt-3" />
+    </>
   );
 }
 
@@ -575,6 +597,8 @@ export function ActivityCalendar({
     if (el) el.scrollLeft = el.scrollWidth;
   }, [days.length]);
   const sessionsOn = new Map(days.map((d) => [d.date, d.sessions]));
+  const activeDays = days.filter((d) => d.value > 0).reverse();
+  const dayPages = usePagination(activeDays.length, TABLE_PAGE_SIZE);
   const W = cal.weeks.length;
   // Short periods get bigger cells; a year stays legible and scrolls on phones.
   const cell = W <= 6 ? 28 : W <= 14 ? 24 : 14;
@@ -693,9 +717,9 @@ export function ActivityCalendar({
           {note && <p className="mt-1 text-[11px] text-muted-soft">{note}</p>}
         <details className="group/table mt-4 text-[12px] text-muted">
           <DetailsSummary>Show active days</DetailsSummary>
-          <div className="mt-2 max-h-64 max-w-md overflow-auto rounded-lg border border-hairline">
+          <div className="mt-2 max-w-md overflow-x-auto rounded-lg border border-hairline">
             <table className="w-full text-left tabular-nums">
-              <thead className="sticky top-0 bg-surface-soft text-muted">
+              <thead className="bg-surface-soft text-muted">
                 <tr>
                   <th className="px-3 py-1.5 font-medium">Day</th>
                   <th className="px-3 py-1.5 text-right font-medium">{metric === "cost" ? "Spend" : "Tokens"}</th>
@@ -703,9 +727,8 @@ export function ActivityCalendar({
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline-soft text-body">
-                {days
-                  .filter((d) => d.value > 0)
-                  .reverse()
+                {dayPages
+                  .slice(activeDays)
                   .map((d) => (
                     <tr key={d.date}>
                       <td className="px-3 py-1">{shortDate(d.date, true)}</td>
@@ -716,6 +739,7 @@ export function ActivityCalendar({
               </tbody>
             </table>
           </div>
+          <Pager pagination={dayPages} noun="days" className="mt-2 max-w-md" />
         </details>
       </div>
 
