@@ -44,6 +44,7 @@ const SHOTS = [
   { file: "analytics-detail", url: "/analytics?period=90d", from: "Activity", to: "Spend by model" },
   { file: "analytics-tokens", url: "/analytics?period=90d", from: "Tokens vs spend by type", to: "Cost per session" },
   { file: "budgets", url: "/budgets", height: 1080, themes: ["light", "dark"] },
+  { file: "plan", url: "/plan", height: "page", themes: ["light", "dark"] },
   {
     file: "launch",
     url: "/launch",
