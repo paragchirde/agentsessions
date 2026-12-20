@@ -120,6 +120,10 @@ const evaluate = async (expression) =>
   (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result.value;
 
 await send("Page.enable");
+// The first-run welcome would cover every shot of the Sessions page.
+await send("Page.addScriptToEvaluateOnNewDocument", {
+  source: `try { localStorage.setItem("agentsessions:welcomed", "true") } catch {}`,
+});
 mkdirSync(OUT, { recursive: true });
 
 try {
