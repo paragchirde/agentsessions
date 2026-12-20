@@ -20,7 +20,7 @@ export async function loadBudgets(dir = configDir()): Promise<Budget[]> {
 }
 
 // Write to a temp file and rename, so a reader never sees half a file.
-async function writeAtomic(file: string, body: string): Promise<void> {
+export async function writeAtomic(file: string, body: string): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   await fs.writeFile(tmp, body, { mode: 0o600 });

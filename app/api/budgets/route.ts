@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getBudgetView } from "@/lib/budgets/report";
 import { saveBudgets } from "@/lib/budgets/store";
 import { parseBudgets } from "@/lib/budgets/types";
+import { isSameOrigin } from "@/lib/http/same-origin";
 
 // Always read fresh from disk — spend changes as the user works.
 export const dynamic = "force-dynamic";
@@ -21,12 +22,10 @@ export async function GET() {
   }
 }
 
-// PUT /api/budgets {budgets: [...]} — replaces the saved list.
-// Only this app's own pages may write: other sites can't send a JSON body
-// to localhost without a preflight, and a foreign Origin is refused.
+// PUT /api/budgets {budgets: [...]} — replaces the saved list. Only this
+// app's own pages may write.
 export async function PUT(request: NextRequest) {
-  const origin = request.headers.get("origin");
-  if (origin && new URL(origin).host !== request.headers.get("host")) {
+  if (!isSameOrigin(request.headers)) {
     return NextResponse.json({ error: "Cross-origin writes are not allowed" }, { status: 403 });
   }
   if (!request.headers.get("content-type")?.startsWith("application/json")) {
