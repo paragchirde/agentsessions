@@ -2,6 +2,8 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createFileCache } from "./file-cache";
+import { claudeWorktreeName } from "./projects";
+import { forEachLine, mapLimit } from "./lines";
 import { trackScan } from "./progress";
 import {
   cleanPromptText,
@@ -10,12 +12,13 @@ import {
   obj,
   parseLine,
   projectName,
+  searchText,
   str,
   topModel,
   UsageTally,
   type Json,
 } from "./parse-utils";
-import type { AgentAdapter, SessionSummary, TokenStats } from "./types";
+import type { AgentAdapter, SessionMessage, SessionMessages, SessionSummary, TokenStats } from "./types";
 
 // Claude Code stores every session as a JSONL file at:
 //   <root>/<encoded-project-path>/<session-uuid>.jsonl
@@ -65,6 +68,8 @@ type FileParse = {
   lastPrompt: string | null;
   cwd: string | null;
   gitBranch: string | null;
+  branches: string[]; // named branches, least recently used first
+  worktrees: string[]; // worktree names, least recently used first
   version: string | null;
   firstTimestamp: string | null;
   lastTimestamp: string | null;
@@ -111,6 +116,8 @@ async function parseFile(filePath: string): Promise<FileParse> {
     lastPrompt: null,
     cwd: null,
     gitBranch: null,
+    branches: [],
+    worktrees: [],
     version: null,
     firstTimestamp: null,
     lastTimestamp: null,
@@ -143,8 +150,16 @@ async function parseFile(filePath: string): Promise<FileParse> {
     const msg = obj(o.message);
 
     if (!sidechain) {
-      if (typeof o.cwd === "string" && !p.cwd) p.cwd = o.cwd;
-      if (typeof o.gitBranch === "string" && o.gitBranch) p.gitBranch = o.gitBranch;
+      if (typeof o.cwd === "string") {
+        if (!p.cwd) p.cwd = o.cwd;
+        touch(p.worktrees, claudeWorktreeName(o.cwd));
+      }
+      // "HEAD" is what Claude Code records on a detached checkout, which is
+      // how its worktrees usually start: not a branch anyone would recognise.
+      if (typeof o.gitBranch === "string" && o.gitBranch && o.gitBranch !== "HEAD") {
+        p.gitBranch = o.gitBranch;
+        touch(p.branches, o.gitBranch);
+      }
       if (typeof o.version === "string") p.version = o.version;
       if (typeof o.timestamp === "string") {
         if (!p.firstTimestamp) p.firstTimestamp = o.timestamp;
@@ -190,7 +205,51 @@ async function parseFile(filePath: string): Promise<FileParse> {
   return p;
 }
 
+// Moves a name to the end of a least-recently-used list. Sessions that hop
+// between many worktrees keep only the latest few.
+const MAX_NAMES = 20;
+
+function touch(list: string[], name: string | null) {
+  if (!name || list.at(-1) === name) return;
+  const i = list.indexOf(name);
+  if (i >= 0) list.splice(i, 1);
+  list.push(name);
+  if (list.length > MAX_NAMES) list.shift();
+}
+
 const fileCache = createFileCache(parseFile, "claude.sessions");
+
+// Main-thread prompts and replies, for message search. A reply is written
+// one content block per line, and a block can repeat across streaming
+// snapshots, so text blocks are de-duplicated per response.
+async function parseMessages(filePath: string): Promise<SessionMessage[]> {
+  const out: SessionMessage[] = [];
+  const seen = new Set<string>();
+  await forEachLine(filePath, (line) => {
+    const o = parseLine(line);
+    if (!o || o.isSidechain === true || (o.type !== "user" && o.type !== "assistant")) return;
+    const msg = obj(o.message);
+    const at = str(o.timestamp);
+    if (o.type === "user") {
+      const text = searchText(cleanPromptText(extractText(msg?.content) ?? ""));
+      if (text) out.push({ role: "user", text, at });
+      return;
+    }
+    if (!Array.isArray(msg?.content)) return;
+    for (const b of msg.content) {
+      const block = obj(b);
+      if (block?.type !== "text" || typeof block.text !== "string") continue;
+      const text = searchText(block.text);
+      const key = `${str(msg.id) ?? at}\u0000${text}`;
+      if (!text || seen.has(key)) continue;
+      seen.add(key);
+      out.push({ role: "assistant", text, at });
+    }
+  });
+  return out;
+}
+
+const messageCache = createFileCache(parseMessages, "claude.messages");
 
 // A session is its main transcript plus any subagent transcripts.
 type SessionFiles = {
@@ -298,6 +357,7 @@ async function buildSession(files: SessionFiles): Promise<SessionSummary | null>
     id: files.id,
     usageKey: files.id,
     projectPath,
+    projectRoot: projectPath,
     projectDirKey: files.dirKey,
     projectName: projectName(projectPath),
     title: m.title,
@@ -305,6 +365,8 @@ async function buildSession(files: SessionFiles): Promise<SessionSummary | null>
     lastPrompt: m.lastPromptField ?? m.lastPrompt,
     messageCount,
     gitBranch: m.gitBranch,
+    branches: m.branches,
+    worktrees: m.worktrees,
     version: m.version,
     firstTimestamp: m.firstTimestamp,
     lastTimestamp: m.lastTimestamp,
@@ -344,6 +406,21 @@ export function createClaudeAdapter(roots: string[] = claudeRoots()): AgentAdapt
         if (!prev || s.modifiedAt > prev.modifiedAt) byId.set(s.id, s);
       }
       return [...byId.values()];
+    },
+
+    async listMessages() {
+      const files = await discover(roots);
+      // Same rule as listSessions: a session id under two roots keeps its
+      // most recently touched copy.
+      const byId = new Map<string, { mtimeMs: number; value: SessionMessages }>();
+      await mapLimit(files, 8, async (f) => {
+        const cached = await messageCache.get(f.main).catch(() => null);
+        if (!cached?.value.length) return;
+        const prev = byId.get(f.id);
+        if (prev && prev.mtimeMs >= cached.mtimeMs) return;
+        byId.set(f.id, { mtimeMs: cached.mtimeMs, value: { agent: "claude", id: f.id, messages: cached.value } });
+      });
+      return [...byId.values()].map((e) => e.value);
     },
   };
 }

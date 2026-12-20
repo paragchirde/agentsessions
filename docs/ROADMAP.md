@@ -173,23 +173,36 @@ client-owned laptops consent.
   (2 minutes while the app runs, which it finds through `cache/server.json`;
   10 minutes otherwise, since that boots a headless server).
 
+### Phase 7: Plan awareness ✅
+- **Plan page** (`lib/plan/`, contributed by Atharva Chirde): Claude Code's
+  5-hour windows from `ccusage blocks` (the last 30 days, or since the start
+  of the month if that is earlier), the current window's burn rate and
+  projection, this month at API prices and its month-end pace, and each flat
+  plan against paying per token. The chosen plan is stored in
+  `~/.agentsessions/plan.json` through `PUT /api/plan`.
+- ccusage's burn rate runs from a window's first message to its latest, so a
+  few minutes in it projects many times what the window will use. Rates and
+  projections wait for 30 minutes of activity; until then the window is
+  measured on tokens so far.
+- Flat plans are compared with the month-end pace once there is a full day to
+  go on, since a plan costs a whole month.
+- Write routes share one same-origin check (`lib/http/same-origin.ts`) that
+  refuses `Origin: null` and unparseable origins.
+
 ## Next
 
-1. **Plan awareness**: subscription vs API pricing, Claude's 5-hour usage
-   windows and burn rate (ccusage `blocks`), and the API-price value of a
-   flat plan.
-2. **Insights**: ranked findings with a dollar figure: long-thread cost,
+1. **Insights**: ranked findings with a dollar figure: long-thread cost,
    cold-cache resumes, sessions a cheaper model would have handled.
-3. **Agent hooks**: warn (or block) a Claude Code prompt that would break a
+2. **Agent hooks**: warn (or block) a Claude Code prompt that would break a
    hard budget; cold-cache warning on resume; runaway and stuck-loop
    notifications from an optional watcher.
-4. **Git outcomes**: AI-assisted commits, cost per merged branch.
-5. Collector server for team roll-ups (after the decisions above).
-6. Adapters for Gemini CLI, Antigravity and Copilot CLI once real sample data
+3. **Git outcomes**: AI-assisted commits, cost per merged branch.
+4. Collector server for team roll-ups (after the decisions above).
+5. Adapters for Gemini CLI, Antigravity and Copilot CLI once real sample data
    is available to test against.
-7. Cross-agent hand-off: continue a Codex or OpenCode session in Claude Code
+6. Cross-agent hand-off: continue a Codex or OpenCode session in Claude Code
    (and back). Needs a transcript converter per pair.
-8. Report the proxy partial-snapshot double count upstream to ccusage.
+7. Report the proxy partial-snapshot double count upstream to ccusage.
 
 ## Decisions
 

@@ -148,8 +148,12 @@ export function scopeSeries(scope: BudgetScope, idx: BudgetIndex): Map<string, n
   const out = new Map<string, number>();
   for (const s of idx.sessions) {
     if (!s.meta) continue;
+    // A project budget covers sessions whose folder is under its path, and
+    // sessions grouped under it from a worktree that lives elsewhere.
     const hit =
-      scope.kind === "project" ? inProject(s.meta.projectPath, scope.path) : idx.data.clientOf(s.meta.projectPath) === scope.name;
+      scope.kind === "project"
+        ? inProject(s.meta.projectPath, scope.path) || inProject(s.meta.projectRoot, scope.path)
+        : idx.data.clientOf(s.meta.projectPath) === scope.name;
     if (!hit) continue;
     for (const [date, cost] of s.perDay) out.set(date, (out.get(date) ?? 0) + cost);
   }
@@ -281,15 +285,15 @@ export function budgetOptions(idx: BudgetIndex, clientNames: string[]): BudgetOp
   const agents = new Set<string>([...idx.agentDays.keys(), ...idx.data.sessions.map((s) => s.agent)]);
   const projects = new Map<string, SessionSummary>();
   for (const s of idx.data.sessions) {
-    const seen = projects.get(s.projectPath);
-    if (!seen || s.modifiedAt > seen.modifiedAt) projects.set(s.projectPath, s);
+    const seen = projects.get(s.projectRoot);
+    if (!seen || s.modifiedAt > seen.modifiedAt) projects.set(s.projectRoot, s);
   }
 
   return {
     all: option({ kind: "all" }),
     agents: [...agents].map((agent) => option({ kind: "agent", agent })).sort(byLast30),
     projects: [...projects.values()]
-      .map((s) => option({ kind: "project", path: s.projectPath, name: s.projectName }, s.projectPath))
+      .map((s) => option({ kind: "project", path: s.projectRoot, name: s.projectName }, s.projectRoot))
       .sort(byLast30),
     clients: clientNames.map((name) => option({ kind: "client", name })).sort(byLast30),
   };

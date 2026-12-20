@@ -188,14 +188,14 @@ export function buildAnalytics(
     add(a, u.tokens, u.cost);
     a.sessions += 1;
 
-    const pkey = s ? s.projectPath : UNATTRIBUTED;
+    const pkey = s ? s.projectRoot : UNATTRIBUTED;
     let p = projects.get(pkey);
     if (!p) {
       p = {
         ...costed(),
         key: pkey,
         projectName: s ? s.projectName : "Unattributed",
-        projectPath: s ? s.projectPath : null,
+        projectPath: s ? s.projectRoot : null,
         agents: [],
         sessions: 0,
       };
@@ -206,10 +206,10 @@ export function buildAnalytics(
     if (!p.agents.includes(u.agent)) p.agents.push(u.agent);
 
     if (s?.gitBranch) {
-      const bkey = `${s.projectPath}\u0000${s.gitBranch}`;
+      const bkey = `${s.projectRoot}\u0000${s.gitBranch}`;
       let b = branches.get(bkey);
       if (!b) {
-        b = { ...costed(), projectName: s.projectName, projectPath: s.projectPath, branch: s.gitBranch, sessions: 0 };
+        b = { ...costed(), projectName: s.projectName, projectPath: s.projectRoot, branch: s.gitBranch, sessions: 0 };
         branches.set(bkey, b);
       }
       add(b, u.tokens, u.cost);

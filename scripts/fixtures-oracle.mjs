@@ -34,6 +34,8 @@ const reports = {
   "daily.json": ["daily", "--json", "--by-agent", "--offline"],
   // The Analytics period filter: ccusage cuts each session to the window.
   "session-since-2026-12-01.json": ["session", "--json", "--offline", "--since", "20261201"],
+  // The Plan page: Claude Code's 5-hour windows, gaps included.
+  "blocks.json": ["blocks", "--json", "--offline"],
 };
 
 for (const [file, args] of Object.entries(reports)) {

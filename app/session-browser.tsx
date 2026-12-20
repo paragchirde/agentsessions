@@ -6,18 +6,24 @@
 // open in a side sheet; below lg the filters become two selects.
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { branchSummary } from "@/lib/agents/branches";
 import { resumeCommandFor } from "@/lib/agents/commands";
+import type { DetectedAgent } from "@/lib/agents/detect";
 import { AGENTS, type AgentId } from "@/lib/agents/types";
 import { formatNumber, formatUSD, relativeTime } from "@/lib/format";
 import type { ModelInfo } from "@/lib/models";
 import { allUserModels, K_CUSTOM, K_OVR, useStoredJSON, type Override } from "@/lib/profile-store";
 import type { ProjectGroup, SessionCosts, SessionSummary } from "@/lib/sessions";
+import { highlight, parseQuery, searchable, type MessageHit } from "@/lib/search/match";
+import type { MessageSearchResult } from "@/lib/search/messages";
 import { sessionCostKey } from "@/lib/usage/types";
 import { agentColor } from "./components/agent-colors";
 import { BranchIcon, SearchIcon, TerminalIcon, XIcon } from "./components/icons";
 import { buttonClass, cx, EmptyState, Kbd, Swatch } from "./components/ui";
+import { Pager, usePagination } from "./components/pager";
 import { copyText, CopyButton, Segmented, Sheet } from "./components/ui-client";
 import { costText, SessionDetail, type CostState, type PriceTable } from "./session-detail";
+import { Welcome } from "./welcome";
 
 type Sort = "recent" | "cost";
 export type BrowserState = { project: string | null; agent: AgentId | null; q: string; s: string | null; sort: Sort };
@@ -25,10 +31,17 @@ export type BrowserState = { project: string | null; agent: AgentId | null; q: s
 const keyOf = (s: SessionSummary) => `${s.agent}:${s.id}`;
 const rowId = (key: string) => `session-${key.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
 const WIDE = "(min-width: 1280px)"; // xl: the details pane is on screen
+const PAGE_SIZE = 50;
+const SEARCH_DELAY_MS = 250; // wait for typing to pause before searching messages
+
+// The latest message search, for the query it answered.
+type MessageSearch =
+  | { q: string; ok: true; hits: Map<string, MessageHit>; count: number; truncated: boolean }
+  | { q: string; ok: false; error: string };
 
 function matches(s: SessionSummary, terms: string[]): boolean {
   if (!terms.length) return true;
-  const hay = [s.title, s.firstPrompt, s.lastPrompt, s.id, s.gitBranch, AGENTS[s.agent].label, s.projectName, s.projectPath]
+  const hay = [s.title, s.firstPrompt, s.lastPrompt, s.id, ...s.branches, ...s.worktrees, AGENTS[s.agent].label, s.projectName, s.projectPath]
     .filter(Boolean)
     .join(" ")
     .toLowerCase();
@@ -75,12 +88,14 @@ function countBy<T>(items: T[], key: (t: T) => string): Map<string, number> {
 
 export function SessionBrowser({
   groups,
+  agents,
   prices,
   costs,
   now,
   initial,
 }: {
   groups: ProjectGroup[];
+  agents: DetectedAgent[];
   prices: PriceTable;
   costs: Promise<SessionCosts | null>;
   now: number;
@@ -116,34 +131,83 @@ export function SessionBrowser({
   const costOf = (s: SessionSummary): CostState =>
     costMap === undefined ? "loading" : costMap === null ? "unavailable" : (costMap[sessionCostKey(s)] ?? null);
 
+  // Message search runs on the server once typing pauses. Results are kept
+  // with the query they answered, so a stale answer is never shown.
+  const q = query.trim();
+  const [messageSearch, setMessageSearch] = useState<MessageSearch | null>(null);
+  useEffect(() => {
+    if (!searchable(q)) return;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: ctrl.signal })
+        .then(async (res) => {
+          const body = await res.json();
+          if (!res.ok) throw new Error(body?.error ?? `HTTP ${res.status}`);
+          return body as MessageSearchResult;
+        })
+        .then((r) =>
+          setMessageSearch({
+            q,
+            ok: true,
+            hits: new Map(r.hits.map((h) => [`${h.agent}:${h.id}`, h])),
+            count: r.hits.length,
+            truncated: r.truncated,
+          }),
+        )
+        .catch((e: unknown) => {
+          if (!ctrl.signal.aborted) setMessageSearch({ q, ok: false, error: e instanceof Error ? e.message : String(e) });
+        });
+    }, SEARCH_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [q]);
+  const messageResult = messageSearch?.q === q ? messageSearch : null;
+  const messagesLoading = searchable(q) && !messageResult;
+  const hits = messageResult?.ok ? messageResult.hits : null;
+  const highlightTerms = useMemo(() => parseQuery(q), [q]);
+
   const labels = useMemo(() => projectLabels(groups), [groups]);
   const all = useMemo(
     () => groups.flatMap((g) => g.sessions).sort((a, b) => b.modifiedAt - a.modifiedAt || keyOf(a).localeCompare(keyOf(b))),
     [groups],
   );
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const byQuery = all.filter((s) => matches(s, terms));
+  const byQuery = all.filter((s) => matches(s, terms) || !!hits?.has(keyOf(s)));
   // Facet counts: each filter's counts apply every other filter.
-  const projectCounts = countBy(byQuery.filter((s) => !agent || s.agent === agent), (s) => s.projectPath);
-  const agentCounts = countBy(byQuery.filter((s) => !project || s.projectPath === project), (s) => s.agent);
+  const projectCounts = countBy(byQuery.filter((s) => !agent || s.agent === agent), (s) => s.projectRoot);
+  const agentCounts = countBy(byQuery.filter((s) => !project || s.projectRoot === project), (s) => s.agent);
   const agentsPresent = [...countBy(all, (s) => s.agent)].sort((a, b) => b[1] - a[1]).map(([id]) => id as AgentId);
   const multiAgent = agentsPresent.length > 1;
 
-  const filtered = byQuery.filter((s) => (!project || s.projectPath === project) && (!agent || s.agent === agent));
+  const filtered = byQuery.filter((s) => (!project || s.projectRoot === project) && (!agent || s.agent === agent));
   const byCost = sort === "cost" && !!costMap;
   const ordered = byCost
     ? [...filtered].sort((a, b) => ((costOf(b) as number | null) ?? -1) - ((costOf(a) as number | null) ?? -1))
     : filtered;
 
+  // A page of rows at a time: rendering thousands of sessions at once makes
+  // every keystroke in the search box slow. A change of filter or sort goes
+  // back to page 1; a shared link with ?s= opens on that session's page.
+  const [initialPage] = useState(() => {
+    const i = initial.s ? ordered.findIndex((s) => keyOf(s) === initial.s) : -1;
+    return i > 0 ? Math.floor(i / PAGE_SIZE) : 0;
+  });
+  const pagination = usePagination(ordered.length, PAGE_SIZE, [query, project, agent, byCost].join("\u0000"), initialPage);
+  const pageItems = pagination.slice(ordered);
+
+  // Sections are drawn for the rows on this page; each heading still counts
+  // every session in its section.
+  const labelOf = (s: SessionSummary) => (byCost ? "Highest cost first" : recencyLabel(s.modifiedAt, now));
+  const sectionTotals = countBy(ordered, labelOf);
   const sections: { label: string; items: SessionSummary[] }[] = [];
-  if (byCost) sections.push({ label: "Highest cost first", items: ordered });
-  else
-    for (const s of ordered) {
-      const label = recencyLabel(s.modifiedAt, now);
-      const last = sections[sections.length - 1];
-      if (last?.label === label) last.items.push(s);
-      else sections.push({ label, items: [s] });
-    }
+  for (const s of pageItems) {
+    const label = labelOf(s);
+    const last = sections[sections.length - 1];
+    if (last?.label === label) last.items.push(s);
+    else sections.push({ label, items: [s] });
+  }
 
   // The details pane follows the selection, or the first row until there is one.
   const explicit = selected ? ordered.find((s) => keyOf(s) === selected) : undefined;
@@ -180,9 +244,9 @@ export function SessionBrowser({
   }
 
   // Keyboard: / search, ↑↓ (or j k) move, Enter open, c copy the resume command.
-  const keys = useRef({ ordered, current });
+  const keys = useRef({ ordered, current, pagination });
   useEffect(() => {
-    keys.current = { ordered, current };
+    keys.current = { ordered, current, pagination };
   });
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -195,15 +259,19 @@ export function SessionBrowser({
         return;
       }
       if (typing) return;
-      const { ordered, current } = keys.current;
+      const { ordered, current, pagination } = keys.current;
       if (!ordered.length) return;
       const i = current ? ordered.indexOf(current) : -1;
       if (e.key === "ArrowDown" || e.key === "j" || e.key === "ArrowUp" || e.key === "k") {
         e.preventDefault();
         const step = e.key === "ArrowDown" || e.key === "j" ? 1 : -1;
-        const next = ordered[Math.min(Math.max(i + step, 0), ordered.length - 1)];
+        const n = Math.min(Math.max(i + step, 0), ordered.length - 1);
+        const next = ordered[n];
         setSelected(keyOf(next));
-        document.getElementById(rowId(keyOf(next)))?.scrollIntoView({ block: "nearest" });
+        // Moving past the first or last row of a page turns the page.
+        const page = Math.floor(n / pagination.pageSize);
+        if (page !== pagination.page) pagination.setPage(page);
+        requestAnimationFrame(() => document.getElementById(rowId(keyOf(next)))?.scrollIntoView({ block: "nearest" }));
       } else if (e.key === "Enter" && current && !window.matchMedia(WIDE).matches) {
         e.preventDefault();
         setSheetOpen(true);
@@ -237,9 +305,12 @@ export function SessionBrowser({
       <EmptyState icon={<TerminalIcon size={18} />} title="No session selected" className="h-full" />
     );
 
+  const welcome = <Welcome agents={agents} sessionCounts={Object.fromEntries(countBy(all, (s) => s.agent))} />;
+
   if (all.length === 0) {
     return (
       <div className="mx-auto max-w-[1440px] px-4 py-16 sm:px-6">
+        {welcome}
         <EmptyState icon={<TerminalIcon size={18} />} title="No sessions found on this machine">
           AgentSessions reads Claude Code, Codex, OpenCode and OpenClaw history from their default locations. Run a
           session in one of them and reload this page.
@@ -250,6 +321,7 @@ export function SessionBrowser({
 
   return (
     <div className="mx-auto grid max-w-[1440px] lg:grid-cols-[244px_minmax(0,1fr)] xl:grid-cols-[244px_minmax(0,1fr)_440px]">
+      {welcome}
       {/* filters */}
       <aside className="thin-scroll sticky top-14 hidden h-[calc(100dvh-3.5rem)] overflow-y-auto border-r border-hairline px-3 py-5 lg:block">
         <SideHeading>Projects</SideHeading>
@@ -302,8 +374,8 @@ export function SessionBrowser({
                     else e.currentTarget.blur();
                   }
                 }}
-                placeholder="Search sessions…"
-                title="Searches titles, prompts, projects, branches and agents"
+                placeholder="Search sessions and messages…"
+                title="Searches titles, prompts, projects, branches and agents, and from 3 characters every prompt and reply"
                 aria-label="Search sessions"
                 className="h-9 w-full rounded-lg border border-hairline bg-surface pl-9 pr-16 text-[13.5px] text-ink shadow-card placeholder:text-muted-soft focus:border-ink/30 focus:outline-none focus:ring-[3px] focus:ring-ink/[0.07]"
               />
@@ -372,6 +444,18 @@ export function SessionBrowser({
               {filtered.length === 1 ? "session" : "sessions"}
               {projectName && <> in {projectName}</>}
               {agent && <> · {AGENTS[agent].label}</>}
+              {messagesLoading && <span className="ml-2 text-muted-soft">· Searching messages…</span>}
+              {messageResult?.ok && (
+                <span className="ml-2 text-muted-soft" title="Sessions whose prompts or replies contain every word">
+                  · {formatNumber(messageResult.count)}
+                  {messageResult.truncated && "+"} matched in messages
+                </span>
+              )}
+              {messageResult && !messageResult.ok && (
+                <span className="ml-2 text-warning" title={messageResult.error}>
+                  · Message search failed
+                </span>
+              )}
               {filtering && (
                 <button type="button" onClick={clearFilters} className="ml-2 font-medium text-muted underline-offset-2 hover:text-ink hover:underline">
                   Clear filters
@@ -386,7 +470,14 @@ export function SessionBrowser({
           </div>
         </div>
 
-        {ordered.length === 0 ? (
+        {ordered.length === 0 && messagesLoading ? (
+          <div className="rounded-xl border border-hairline bg-surface shadow-card">
+            <EmptyState icon={<SearchIcon size={18} />} title="Searching messages…">
+              The first search reads every transcript once, which can take a while with a large history. Later searches
+              are instant.
+            </EmptyState>
+          </div>
+        ) : ordered.length === 0 ? (
           <div className="rounded-xl border border-hairline bg-surface shadow-card">
             <EmptyState icon={<SearchIcon size={18} />} title={query ? `No sessions match “${query}”` : "No sessions match these filters"}>
               <button type="button" onClick={clearFilters} className={cx(buttonClass("secondary", "sm"), "mt-3")}>
@@ -400,7 +491,7 @@ export function SessionBrowser({
               <section key={sec.label}>
                 <h2 className="mb-1.5 flex items-baseline gap-2 px-1 text-[12px] font-semibold text-muted">
                   {sec.label}
-                  <span className="font-normal text-muted-soft">{sec.items.length}</span>
+                  <span className="font-normal text-muted-soft">{sectionTotals.get(sec.label) ?? sec.items.length}</span>
                 </h2>
                 <ul className="divide-y divide-hairline-soft overflow-hidden rounded-xl border border-hairline bg-surface shadow-card">
                   {sec.items.map((s) => (
@@ -410,16 +501,24 @@ export function SessionBrowser({
                       active={!!explicit && keyOf(s) === selected}
                       implicit={!explicit && s === current}
                       showProject={!project}
-                      projectLabel={labels.get(s.projectPath) ?? s.projectName}
+                      projectLabel={labels.get(s.projectRoot) ?? s.projectName}
                       showAgent={multiAgent}
                       cost={costOf(s)}
                       now={now}
+                      hit={hits?.get(keyOf(s))}
+                      terms={highlightTerms}
                       onSelect={() => select(s, true)}
                     />
                   ))}
                 </ul>
               </section>
             ))}
+            <Pager
+              pagination={pagination}
+              noun="sessions"
+              onPageChange={() => window.scrollTo({ top: 0 })}
+              className="px-1"
+            />
             <p className="hidden items-center justify-center gap-1.5 pt-2 text-[12px] text-muted-soft lg:flex">
               <Kbd>↑</Kbd>
               <Kbd>↓</Kbd> to move · <Kbd>/</Kbd> to search · <Kbd>C</Kbd> to copy the resume command
@@ -491,6 +590,8 @@ function SessionRow({
   showAgent,
   cost,
   now,
+  hit,
+  terms,
   onSelect,
 }: {
   session: SessionSummary;
@@ -501,9 +602,12 @@ function SessionRow({
   showAgent: boolean;
   cost: CostState;
   now: number;
+  hit?: MessageHit; // set when the search matched this session's messages
+  terms: string[];
   onSelect: () => void;
 }) {
   const resume = resumeCommandFor(s);
+  const branch = branchSummary(s);
   const selectedCls = "bg-accent/[0.07] before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-r-full before:bg-accent";
   return (
     <li id={rowId(keyOf(s))} className="group relative">
@@ -539,11 +643,19 @@ function SessionRow({
                 </span>
               </>
             )}
-            {s.gitBranch && (
+            {branch.latest && (
               <>
                 {(showAgent || showProject) && <Dot />}
-                <BranchIcon size={11} className="text-muted-soft" />
-                <span className="min-w-0 shrink truncate font-mono text-[11.5px]">{s.gitBranch}</span>
+                <span
+                  className="flex min-w-0 shrink items-center gap-1"
+                  title={[branch.latest, ...branch.others].join("\n")}
+                >
+                  <BranchIcon size={11} className="shrink-0 text-muted-soft" />
+                  <span className="min-w-0 shrink truncate font-mono text-[11.5px]">{branch.latest}</span>
+                  {branch.others.length > 0 && (
+                    <span className="shrink-0 text-[11px] text-muted-soft">+{branch.others.length}</span>
+                  )}
+                </span>
               </>
             )}
             <Dot className="hidden sm:inline" />
@@ -558,6 +670,7 @@ function SessionRow({
             {cost === "unavailable" ? "" : costText(cost)}
           </span>
         </span>
+        {hit && <HitSnippet hit={hit} terms={terms} />}
       </button>
       {resume && (
         <CopyButton
@@ -568,6 +681,37 @@ function SessionRow({
         />
       )}
     </li>
+  );
+}
+
+// The best-matching message under a row: who said it, an excerpt with the
+// terms marked, and how many other messages matched.
+function HitSnippet({ hit, terms }: { hit: MessageHit; terms: string[] }) {
+  const s = hit.snippets[0];
+  if (!s) return null;
+  const more = hit.matches - 1;
+  return (
+    <span className="mt-0.5 flex items-baseline gap-2 text-[12px] leading-[1.5] text-muted">
+      <span className="shrink-0 font-medium text-muted-soft">{s.role === "user" ? "You" : "Agent"}</span>
+      <span className="line-clamp-2 min-w-0 flex-1 break-words">
+        {s.before && "…"}
+        {highlight(s.text, terms).map((r, i) =>
+          r.match ? (
+            <mark key={i} className="rounded-[3px] bg-accent/20 px-px text-ink">
+              {r.text}
+            </mark>
+          ) : (
+            <span key={i}>{r.text}</span>
+          ),
+        )}
+        {s.after && "…"}
+      </span>
+      {more > 0 && (
+        <span className="shrink-0 tabular-nums text-muted-soft">
+          +{formatNumber(more)} more
+        </span>
+      )}
+    </span>
   );
 }
 

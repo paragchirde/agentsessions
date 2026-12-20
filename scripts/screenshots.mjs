@@ -44,6 +44,7 @@ const SHOTS = [
   { file: "analytics-detail", url: "/analytics?period=90d", from: "Activity", to: "Spend by model" },
   { file: "analytics-tokens", url: "/analytics?period=90d", from: "Tokens vs spend by type", to: "Cost per session" },
   { file: "budgets", url: "/budgets", height: 1080, themes: ["light", "dark"] },
+  { file: "plan", url: "/plan", height: "page", themes: ["light", "dark"] },
   {
     file: "launch",
     url: "/launch",
@@ -119,6 +120,10 @@ const evaluate = async (expression) =>
   (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result.value;
 
 await send("Page.enable");
+// The first-run welcome would cover every shot of the Sessions page.
+await send("Page.addScriptToEvaluateOnNewDocument", {
+  source: `try { localStorage.setItem("agentsessions:welcomed", "true") } catch {}`,
+});
 mkdirSync(OUT, { recursive: true });
 
 try {

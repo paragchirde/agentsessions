@@ -2,6 +2,7 @@ import { createClaudeAdapter } from "./claude";
 import { createCodexAdapter } from "./codex";
 import { createOpenclawAdapter } from "./openclaw";
 import { createOpencodeAdapter } from "./opencode";
+import { identifyProject } from "./projects";
 import type { AgentAdapter, SessionSummary } from "./types";
 
 export * from "./types";
@@ -34,6 +35,13 @@ function withPromptPreviews(s: SessionSummary): SessionSummary {
   return firstPrompt === s.firstPrompt && lastPrompt === s.lastPrompt ? s : { ...s, firstPrompt, lastPrompt };
 }
 
+// Adapters report the folder a session ran in. Group it under its project
+// (the repo for worktrees and subfolders) and give that a readable name.
+async function withProject(s: SessionSummary): Promise<SessionSummary> {
+  const { root, name } = await identifyProject(s.projectPath);
+  return root === s.projectRoot && name === s.projectName ? s : { ...s, projectRoot: root, projectName: name };
+}
+
 export async function listAllSessions(
   adapters: AgentAdapter[] = defaultAdapters(),
 ): Promise<SessionSummary[]> {
@@ -43,8 +51,6 @@ export async function listAllSessions(
   );
   // Newest first; ties (e.g. files checked out together) break by id so the
   // order never depends on filesystem timing.
-  return results
-    .flat()
-    .map(withPromptPreviews)
-    .sort((a, b) => b.modifiedAt - a.modifiedAt || a.agent.localeCompare(b.agent) || a.id.localeCompare(b.id));
+  const sessions = await Promise.all(results.flat().map(withPromptPreviews).map(withProject));
+  return sessions.sort((a, b) => b.modifiedAt - a.modifiedAt || a.agent.localeCompare(b.agent) || a.id.localeCompare(b.id));
 }

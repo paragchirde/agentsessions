@@ -158,17 +158,27 @@ export function SessionDetail({
             <Row label="Project">
               <span className="flex min-w-0 items-center gap-1.5">
                 <FolderIcon size={13} className="text-muted" />
-                <span className="truncate font-mono text-[12px] text-body-strong" title={s.projectPath}>
-                  {s.projectPath}
-                </span>
+                <span className="shrink-0 text-body-strong">{s.projectName}</span>
+                {s.projectPath !== s.projectRoot && (
+                  <span className="truncate text-muted" title={s.projectRoot}>
+                    in a {s.worktrees.length ? "worktree" : "subfolder"}
+                  </span>
+                )}
               </span>
             </Row>
-            {s.gitBranch && (
-              <Row label="Branch">
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <BranchIcon size={13} className="text-muted" />
-                  <span className="truncate font-mono text-[12px] text-body-strong">{s.gitBranch}</span>
-                </span>
+            <Row label="Folder">
+              <span className="truncate font-mono text-[12px] text-body-strong" title={s.projectPath}>
+                {s.projectPath}
+              </span>
+            </Row>
+            {s.branches.length > 0 && (
+              <Row label={s.branches.length > 1 ? "Branches" : "Branch"}>
+                <NameList icon names={[...s.branches].reverse()} latest={s.gitBranch} />
+              </Row>
+            )}
+            {s.worktrees.length > 0 && (
+              <Row label={s.worktrees.length > 1 ? "Worktrees" : "Worktree"}>
+                <NameList names={[...s.worktrees].reverse()} latest={s.worktrees.at(-1) ?? null} />
               </Row>
             )}
             {model && (
@@ -217,6 +227,22 @@ function SectionHeading({ children, aside }: { children: React.ReactNode; aside?
       <h3 className="text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">{children}</h3>
       {aside}
     </div>
+  );
+}
+
+// Branches or worktrees, most recent first; it is marked when there are
+// several, since a session can move between them.
+function NameList({ names, latest, icon }: { names: string[]; latest: string | null; icon?: boolean }) {
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+      {names.map((n) => (
+        <span key={n} className="flex min-w-0 items-center gap-1.5">
+          {icon && <BranchIcon size={13} className="shrink-0 text-muted" />}
+          <span className="truncate font-mono text-[12px] text-body-strong">{n}</span>
+          {names.length > 1 && n === latest && <span className="shrink-0 text-[11px] text-muted">latest</span>}
+        </span>
+      ))}
+    </span>
   );
 }
 

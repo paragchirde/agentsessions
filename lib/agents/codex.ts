@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { createFileCache } from "./file-cache";
+import { forEachLine, mapLimit } from "./lines";
 import { trackScan } from "./progress";
 import {
   cleanPromptText,
@@ -11,12 +12,13 @@ import {
   obj,
   parseLine,
   projectName,
+  searchText,
   str,
   topModel,
   UsageTally,
   type Json,
 } from "./parse-utils";
-import type { AgentAdapter, SessionSummary, TokenStats } from "./types";
+import type { AgentAdapter, SessionMessage, SessionMessages, SessionSummary, TokenStats } from "./types";
 
 // Codex CLI / Codex Desktop write one "rollout" JSONL per session:
 //   $CODEX_HOME/sessions/YYYY/MM/DD/rollout-<timestamp>-<uuid>.jsonl
@@ -202,6 +204,59 @@ async function parseRollout(filePath: string): Promise<CodexParse> {
 
 const fileCache = createFileCache(parseRollout, "codex.sessions");
 
+// Prompts and replies, for message search. Prompts come from user_message
+// events; older rollouts without them fall back to response_item messages,
+// the same way parseRollout finds prompts. Replies are assistant
+// response_item messages (output_text blocks).
+// Only lines whose opening bytes name a session header, a user_message event
+// or a message item are parsed; the rest (tool output, reasoning, token
+// counts) is most of a rollout's size and is skipped unparsed.
+const MESSAGE_LINE = /"session_meta"|"user_message"|"type":\s*"message"/;
+
+async function parseRolloutMessages(filePath: string): Promise<{ id: string | null; messages: SessionMessage[] }> {
+  let id: string | null = null;
+  const events: SessionMessage[] = [];
+  const fallback: SessionMessage[] = [];
+  let sawUserEvent = false;
+
+  await forEachLine(filePath, (line) => {
+    if (!MESSAGE_LINE.test(line.slice(0, 300))) return;
+    const o = parseLine(line);
+    if (!o) return;
+    const at = str(o.timestamp);
+    const payload = obj(o.payload) ?? {};
+    const ptype = str(payload.type);
+    if (o.type === "session_meta") {
+      id ??= str(payload.id);
+    } else if (o.type === "event_msg" && ptype === "user_message") {
+      sawUserEvent = true;
+      const text = searchText(cleanPromptText(str(payload.message) ?? ""));
+      if (text) events.push({ role: "user", text, at });
+    } else if (o.type === "response_item" && ptype === "message") {
+      const role = str(payload.role);
+      if (role === "assistant") {
+        const parts = Array.isArray(payload.content) ? payload.content.map(obj) : [];
+        const text = searchText(
+          parts
+            .filter((b) => b?.type === "output_text" || b?.type === "text")
+            .map((b) => str(b?.text) ?? "")
+            .join("\n"),
+        );
+        if (text) {
+          events.push({ role: "assistant", text, at });
+          fallback.push({ role: "assistant", text, at });
+        }
+      } else if (role === "user") {
+        const text = searchText(cleanPromptText(extractText(payload.content) ?? ""));
+        if (text && !text.startsWith("# AGENTS.md")) fallback.push({ role: "user", text, at });
+      }
+    }
+  });
+  return { id, messages: sawUserEvent ? events : fallback };
+}
+
+const messageCache = createFileCache(parseRolloutMessages, "codex.messages");
+
 const ROLLOUT = /\.jsonl(\.zst)?$/;
 
 async function walk(dir: string): Promise<string[]> {
@@ -284,6 +339,7 @@ export function createCodexAdapter(home: string = codexHome()): AgentAdapter {
               id,
               usageKey: codexUsageKey(base, file),
               projectPath,
+              projectRoot: projectPath,
               projectDirKey: projectPath,
               projectName: projectName(projectPath),
               title: titles.get(id) ?? null,
@@ -291,6 +347,8 @@ export function createCodexAdapter(home: string = codexHome()): AgentAdapter {
               lastPrompt: p.lastPrompt,
               messageCount,
               gitBranch: p.gitBranch,
+              branches: p.gitBranch ? [p.gitBranch] : [],
+              worktrees: [],
               version: p.version,
               firstTimestamp: p.firstTimestamp,
               lastTimestamp: p.lastTimestamp,
@@ -317,6 +375,23 @@ export function createCodexAdapter(home: string = codexHome()): AgentAdapter {
         if (!prev || s.modifiedAt > prev.modifiedAt) byId.set(s.id, s);
       }
       return [...byId.values()];
+    },
+
+    async listMessages() {
+      const files = (
+        await Promise.all([walk(path.join(home, "sessions")), walk(path.join(home, "archived_sessions"))])
+      ).flat();
+      const byId = new Map<string, { mtimeMs: number; value: SessionMessages }>();
+      await mapLimit(files, 4, async (file) => {
+        if (file.endsWith(".zst") && !codexSupportsZstd) return;
+        const cached = await messageCache.get(file).catch(() => null);
+        if (!cached?.value.messages.length) return;
+        const id = cached.value.id ?? idFromFilename(file);
+        const prev = byId.get(id);
+        if (prev && prev.mtimeMs >= cached.mtimeMs) return;
+        byId.set(id, { mtimeMs: cached.mtimeMs, value: { agent: "codex", id, messages: cached.value.messages } });
+      });
+      return [...byId.values()].map((e) => e.value);
     },
   };
 }
