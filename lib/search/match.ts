@@ -103,6 +103,9 @@ export function matchSessions(
 export function highlight(text: string, terms: string[]): { text: string; match: boolean }[] {
   if (!terms.length || !text) return [{ text, match: false }];
   const lower = text.toLowerCase();
+  // A few characters change length when lower-cased (İ becomes two), which
+  // would shift every mark after them; show such text unmarked instead.
+  if (lower.length !== text.length) return [{ text, match: false }];
   const marks: boolean[] = new Array(text.length).fill(false);
   for (const t of terms) {
     for (let i = lower.indexOf(t); i !== -1; i = lower.indexOf(t, i + t.length)) {

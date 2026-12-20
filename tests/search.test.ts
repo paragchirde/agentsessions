@@ -68,6 +68,11 @@ describe("highlight", () => {
       { text: "BUG", match: true },
     ]);
   });
+
+  it("leaves text unmarked rather than mark the wrong letters", () => {
+    // "İ" lower-cases to two characters, which would shift every mark after it
+    expect(highlight("İstanbul bug", ["bug"])).toEqual([{ text: "İstanbul bug", match: false }]);
+  });
 });
 
 describe("searchMessages over fixtures/home", () => {
