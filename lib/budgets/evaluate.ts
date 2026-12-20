@@ -148,8 +148,12 @@ export function scopeSeries(scope: BudgetScope, idx: BudgetIndex): Map<string, n
   const out = new Map<string, number>();
   for (const s of idx.sessions) {
     if (!s.meta) continue;
+    // A project budget covers sessions whose folder is under its path, and
+    // sessions grouped under it from a worktree that lives elsewhere.
     const hit =
-      scope.kind === "project" ? inProject(s.meta.projectPath, scope.path) : idx.data.clientOf(s.meta.projectPath) === scope.name;
+      scope.kind === "project"
+        ? inProject(s.meta.projectPath, scope.path) || inProject(s.meta.projectRoot, scope.path)
+        : idx.data.clientOf(s.meta.projectPath) === scope.name;
     if (!hit) continue;
     for (const [date, cost] of s.perDay) out.set(date, (out.get(date) ?? 0) + cost);
   }
