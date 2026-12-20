@@ -124,6 +124,22 @@ npm i -g @paragchirde/agentsessions
 
 The status line prints from a snapshot in about 50ms, so it never slows the agent down. The snapshot is refreshed in the background: every two minutes while the app is running, every ten minutes otherwise. `agentsessions budgets` prints every budget in a terminal.
 
+## Plan
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/plan-dark.png">
+  <img alt="The Plan page: no 5-hour window open, December's Claude Code usage of $86.55 at API prices heading for $137.82, which a $100 Max 5x plan covers 1.4 times over, the plan picker, each flat plan compared with paying per token, and the last week's windows" src="docs/screenshots/plan-light.png">
+</picture>
+
+Claude plans limit usage in 5-hour windows and charge a flat monthly price. The Plan page shows whether that price is worth it:
+
+- **The current window**: spend and tokens so far, and once it has 30 minutes of activity, the burn rate and where it ends at that pace. Plan limits aren't published in tokens, so the window is measured against your busiest one in the last 30 days.
+- **This month**: Claude Code usage at API prices, the month-end pace, and what your plan covers at that pace (or that paying per token would be cheaper).
+- **Plans compared**: Pro, Max 5x, Max 20x or your own price against paying per token for the same usage.
+- **The last 7 days**: every window, sized against the busiest.
+
+Pick your plan on the page; it's saved in `~/.agentsessions/plan.json`. Windows come from `ccusage blocks`, which covers Claude Code only. Plan prices are US monthly list prices; use a custom price for annual billing, other currencies or team seats.
+
 ## Export
 
 Token and cost totals per day, agent, model, project and branch, as CSV or JSON, for client billing or a team roll-up. Download them from the **Export** menu on the Analytics page (it covers the selected period), or from a terminal:

@@ -395,4 +395,6 @@ writeFileSync(
     2,
   ) + "\n",
 );
+// The Plan page compares usage with a Max 5x subscription.
+writeFileSync(path.join(budgetsDir, "plan.json"), JSON.stringify({ plan: "max5", customMonthly: null }, null, 2) + "\n");
 console.log(`✓ ${sessions} sessions over ${DAYS} days → ${outDir}`);

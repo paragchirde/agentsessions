@@ -1,0 +1,197 @@
+{
+  "blocks": [
+    {
+      "actualEndTime": "2026-12-01T10:01:05.000Z",
+      "burnRate": null,
+      "costUSD": 0.005867500000000001,
+      "endTime": "2026-12-01T15:00:00.000Z",
+      "entries": 5,
+      "id": "2026-12-01T10:00:00.000Z",
+      "isActive": false,
+      "isGap": false,
+      "models": [
+        "claude-sonnet-4-6",
+        "claude-haiku-4-5"
+      ],
+      "projection": null,
+      "startTime": "2026-12-01T10:00:00.000Z",
+      "tokenCounts": {
+        "cacheCreationInputTokens": 350,
+        "cacheReadInputTokens": 4200,
+        "inputTokens": 435,
+        "outputTokens": 220
+      },
+      "totalTokens": 5205
+    },
+    {
+      "actualEndTime": null,
+      "burnRate": null,
+      "costUSD": 0,
+      "endTime": "2026-12-02T09:00:04.000Z",
+      "entries": 0,
+      "id": "gap-2026-12-01T15:01:05.000Z",
+      "isActive": false,
+      "isGap": true,
+      "models": [],
+      "projection": null,
+      "startTime": "2026-12-01T15:01:05.000Z",
+      "tokenCounts": {
+        "cacheCreationInputTokens": 0,
+        "cacheReadInputTokens": 0,
+        "inputTokens": 0,
+        "outputTokens": 0
+      },
+      "totalTokens": 0
+    },
+    {
+      "actualEndTime": "2026-12-02T09:06:00.000Z",
+      "burnRate": null,
+      "costUSD": 0.0122666,
+      "endTime": "2026-12-02T14:00:00.000Z",
+      "entries": 3,
+      "id": "2026-12-02T09:00:00.000Z",
+      "isActive": false,
+      "isGap": false,
+      "models": [
+        "claude-opus-4-8",
+        "deepseek-v4-pro"
+      ],
+      "projection": null,
+      "startTime": "2026-12-02T09:00:00.000Z",
+      "tokenCounts": {
+        "cacheCreationInputTokens": 900,
+        "cacheReadInputTokens": 0,
+        "inputTokens": 2405,
+        "outputTokens": 185
+      },
+      "totalTokens": 3490
+    },
+    {
+      "actualEndTime": null,
+      "burnRate": null,
+      "costUSD": 0,
+      "endTime": "2026-12-03T12:00:03.000Z",
+      "entries": 0,
+      "id": "gap-2026-12-02T14:06:00.000Z",
+      "isActive": false,
+      "isGap": true,
+      "models": [],
+      "projection": null,
+      "startTime": "2026-12-02T14:06:00.000Z",
+      "tokenCounts": {
+        "cacheCreationInputTokens": 0,
+        "cacheReadInputTokens": 0,
+        "inputTokens": 0,
+        "outputTokens": 0
+      },
+      "totalTokens": 0
+    },
+    {
+      "actualEndTime": "2026-12-03T12:00:03.000Z",
+      "burnRate": null,
+      "costUSD": 0.0016500000000000002,
+      "endTime": "2026-12-03T17:00:00.000Z",
+      "entries": 1,
+      "id": "2026-12-03T12:00:00.000Z",
+      "isActive": false,
+      "isGap": false,
+      "models": [
+        "claude-sonnet-4-6"
+      ],
+      "projection": null,
+      "startTime": "2026-12-03T12:00:00.000Z",
+      "tokenCounts": {
+        "cacheCreationInputTokens": 300,
+        "cacheReadInputTokens": 0,
+        "inputTokens": 50,
+        "outputTokens": 25
+      },
+      "totalTokens": 375
+    },
+    {
+      "actualEndTime": null,
+      "burnRate": null,
+      "costUSD": 0,
+      "endTime": "2026-12-04T15:00:09.000Z",
+      "entries": 0,
+      "id": "gap-2026-12-03T17:00:03.000Z",
+      "isActive": false,
+      "isGap": true,
+      "models": [],
+      "projection": null,
+      "startTime": "2026-12-03T17:00:03.000Z",
+      "tokenCounts": {
+        "cacheCreationInputTokens": 0,
+        "cacheReadInputTokens": 0,
+        "inputTokens": 0,
+        "outputTokens": 0
+      },
+      "totalTokens": 0
+    },
+    {
+      "actualEndTime": "2026-12-04T16:00:12.000Z",
+      "burnRate": null,
+      "costUSD": 0.009165000000000001,
+      "endTime": "2026-12-04T20:00:00.000Z",
+      "entries": 3,
+      "id": "2026-12-04T15:00:00.000Z",
+      "isActive": false,
+      "isGap": false,
+      "models": [
+        "claude-sonnet-4-6",
+        "deepseek-v4-pro"
+      ],
+      "projection": null,
+      "startTime": "2026-12-04T15:00:00.000Z",
+      "tokenCounts": {
+        "cacheCreationInputTokens": 0,
+        "cacheReadInputTokens": 0,
+        "inputTokens": 2550,
+        "outputTokens": 650
+      },
+      "totalTokens": 3200
+    },
+    {
+      "actualEndTime": null,
+      "burnRate": null,
+      "costUSD": 0,
+      "endTime": "2026-12-05T08:00:05.000Z",
+      "entries": 0,
+      "id": "gap-2026-12-04T21:00:12.000Z",
+      "isActive": false,
+      "isGap": true,
+      "models": [],
+      "projection": null,
+      "startTime": "2026-12-04T21:00:12.000Z",
+      "tokenCounts": {
+        "cacheCreationInputTokens": 0,
+        "cacheReadInputTokens": 0,
+        "inputTokens": 0,
+        "outputTokens": 0
+      },
+      "totalTokens": 0
+    },
+    {
+      "actualEndTime": "2026-12-05T08:00:05.000Z",
+      "burnRate": null,
+      "costUSD": 0,
+      "endTime": "2026-12-05T13:00:00.000Z",
+      "entries": 1,
+      "id": "2026-12-05T08:00:00.000Z",
+      "isActive": false,
+      "isGap": false,
+      "models": [
+        "mystery-local-7b"
+      ],
+      "projection": null,
+      "startTime": "2026-12-05T08:00:00.000Z",
+      "tokenCounts": {
+        "cacheCreationInputTokens": 0,
+        "cacheReadInputTokens": 0,
+        "inputTokens": 2500,
+        "outputTokens": 400
+      },
+      "totalTokens": 2900
+    }
+  ]
+}
