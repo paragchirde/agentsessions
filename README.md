@@ -13,7 +13,7 @@ One command, runs entirely on your machine.
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 ```bash
-npx @paragchirde/agentsessions
+npx @paragtech31/agentsessions
 ```
 
 </div>
@@ -114,7 +114,7 @@ session $0.42 · today $4.10 · storefront 28% of $50/mo · All agents 50% of $9
 The line shows the session's cost, today's spend, the budget for the project you're in, and whichever other budget is closest to its limit. A budget turns amber at its warning level or when its forecast (`→`) is over, and red once it's over. To set it up:
 
 ```bash
-npm i -g @paragchirde/agentsessions
+npm i -g @paragtech31/agentsessions
 ```
 
 ```jsonc
@@ -151,7 +151,7 @@ agentsessions export --format csv --since 2026-12-01 --out usage.csv
 ## Run it
 
 ```bash
-npx @paragchirde/agentsessions
+npx @paragtech31/agentsessions
 ```
 
 It starts a local server on `127.0.0.1` and opens your browser. Requires **Node ≥ 22.15** (older versions run, but skip OpenCode sessions and compressed Codex logs). Ollama is optional; if it's running, its models are detected automatically.

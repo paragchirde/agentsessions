@@ -55,9 +55,9 @@ export default async function BudgetsPage() {
               <li>
                 <span className="font-medium text-ink">1. Install the command once:</span>
                 <code className="mt-1.5 flex items-center justify-between gap-2 rounded-lg bg-terminal px-3 py-2 font-mono text-[12.5px] text-on-inverse">
-                  npm i -g @paragchirde/agentsessions
+                  npm i -g @paragtech31/agentsessions
                   <CopyButton
-                    text="npm i -g @paragchirde/agentsessions"
+                    text="npm i -g @paragtech31/agentsessions"
                     iconOnly
                     label="Copy install command"
                     className="rounded-md p-1 text-on-inverse-soft hover:bg-terminal-raised hover:text-on-inverse"

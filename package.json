@@ -1,5 +1,5 @@
 {
-  "name": "@paragchirde/agentsessions",
+  "name": "@paragtech31/agentsessions",
   "version": "0.1.0",
   "description": "Browse, resume and cost every coding-agent session on your machine (Claude Code, Codex, OpenCode, OpenClaw), with ccusage-accurate spend analytics. Runs locally.",
   "keywords": [

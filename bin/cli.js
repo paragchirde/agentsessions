@@ -27,11 +27,14 @@ if (args.includes("-h") || args.includes("--help")) {
   agentsessions — browse, resume and cost your coding-agent sessions
 
   Usage:
-    npx agentsessions [--port <n>] [--no-open] [--online-pricing]
-    npx agentsessions export [--format csv|json] [--since YYYY-MM-DD]
-                             [--until YYYY-MM-DD] [--out <file>]
-    npx agentsessions budgets [--json]
-    npx agentsessions statusline
+    agentsessions [--port <n>] [--no-open] [--online-pricing]
+    agentsessions export [--format csv|json] [--since YYYY-MM-DD]
+                         [--until YYYY-MM-DD] [--out <file>]
+    agentsessions budgets [--json]
+    agentsessions statusline
+
+  Without installing, run: npx @paragtech31/agentsessions [command]
+  To install: npm i -g @paragtech31/agentsessions
 
   Options:
     --port <n>         Port to listen on (default 4317)
